@@ -398,18 +398,21 @@ export function buildServer(sb: SupabaseClient, userId: string) {
     {
       title: "Log expenses",
       description:
-        "Money actually spent on the trip (not the plan: that's set_budget). Each: amount in the trip's currency, category (food, drinks, transport, tickets, stay, shopping, other), what it was, who paid (a member's user_id from get_trip; default the signed-in person), the trip day, and the split: 'even' among everyone on the trip, or the user_id of the one person it was for. Only log what the travellers told you they spent.",
+        "Money actually spent on the trip (not the plan: that's set_budget). Only log what the travellers told you they spent. Each: amount and the currency it was paid in (ISO code; default the trip's), category (one of food, drinks, transport, tickets, stay, shopping, other: the kind of spending, never the place or item), what it was, who paid (first name; anyone, with tur or not; default the signed-in person), the trip day, and the split among people by first name: mode 'equal' (parts: each person 1), 'exact' (amounts adding up to the total), 'percent' (adding up to 100) or 'shares' (e.g. 2 for a couple). Omit split for everyone on the trip equally.",
       inputSchema: {
         trip_id: z.string().uuid(),
         expected_revision: REVISION,
         expenses: z.array(
           z.object({
-            amount: z.number().positive().max(99999),
-            category: z.string().min(1),
+            amount: z.number().positive().max(9999999),
+            currency: z.string().regex(/^[A-Z]{3}$/).optional(),
+            category: z.enum(["food", "drinks", "transport", "tickets", "stay", "shopping", "other"]),
             note: z.string().min(1).describe("What it was, e.g. Fish and chips"),
-            paid_by: z.string().uuid().optional(),
+            payer: z.string().min(1).max(60).optional(),
             day: DATE,
-            split: z.union([z.literal("even"), z.string().uuid()]).default("even"),
+            split: z
+              .object({ mode: z.enum(["equal", "exact", "percent", "shares"]), parts: z.record(z.string().min(1), z.number().positive()) })
+              .optional(),
           }),
         ),
       },
@@ -417,29 +420,41 @@ export function buildServer(sb: SupabaseClient, userId: string) {
     async ({ trip_id, expected_revision, expenses }) => {
       const ctx = await context(trip_id, expected_revision);
       if (typeof ctx === "string") return fail([ctx]);
-      const { data: members } = await sb.from("trip_members").select("user_id").eq("trip_id", trip_id);
-      const ids = new Set((members ?? []).map((m) => m.user_id as string));
       const { data: trip } = await sb.from("trips").select("currency").eq("id", trip_id).single();
-      const errors = expenses.flatMap((e) => [
-        ...(e.paid_by && !ids.has(e.paid_by) ? [`"${e.note}": paid_by ${e.paid_by} is not on this trip`] : []),
-        ...(e.split !== "even" && !ids.has(e.split) ? [`"${e.note}": split ${e.split} is not on this trip`] : []),
-        ...(!ctx.days.has(e.day) ? [`"${e.note}": ${e.day} is not one of the trip's days`] : []),
-      ]);
+      const { data: members } = await sb.from("trip_members").select("user_id, profiles(display_name)").eq("trip_id", trip_id);
+      const first = (s?: string | null) => (s ?? "").trim().split(/\s+/)[0];
+      const accounts = (members ?? []).map((m) => ({ id: m.user_id as string, name: first((m.profiles as { display_name?: string } | null)?.display_name) }));
+      const me = accounts.find((a) => a.id === userId)?.name;
+      const errors = expenses.flatMap((e) => {
+        const out: string[] = [];
+        if (!ctx.days.has(e.day)) out.push(`"${e.note}": ${e.day} is not one of the trip's days`);
+        if (!e.payer && !me) out.push(`"${e.note}": say who paid`);
+        if (e.split) {
+          const sum = Object.values(e.split.parts).reduce((n, v) => n + v, 0);
+          if (e.split.mode === "exact" && Math.abs(sum - e.amount) > 0.005) out.push(`"${e.note}": exact parts add up to ${sum}, not ${e.amount}`);
+          if (e.split.mode === "percent" && Math.abs(sum - 100) > 0.005) out.push(`"${e.note}": percentages add up to ${sum}, not 100`);
+        }
+        return out;
+      });
       if (errors.length) return fail(errors);
-      const rows = expenses.map((e) => ({
-        id: crypto.randomUUID(),
-        trip_id,
-        amount: e.amount,
-        currency: trip?.currency,
-        category: e.category,
-        note: e.note,
-        paid_by: e.paid_by ?? userId,
-        day: e.day,
-        split: e.split === "even" ? { kind: "even" } : { kind: "for", userId: e.split },
-      }));
+      const rows = expenses.map((e) => {
+        const payer = e.payer ?? me!;
+        return {
+          id: crypto.randomUUID(),
+          trip_id,
+          amount: e.amount,
+          currency: e.currency ?? trip?.currency,
+          category: e.category,
+          note: e.note,
+          payer,
+          paid_by: accounts.find((a) => a.name.toLowerCase() === payer.toLowerCase())?.id ?? null,
+          day: e.day,
+          split: e.split ?? { kind: "even" },
+        };
+      });
       const { error } = await sb.from("expenses").insert(rows);
       if (error) return fail([error.message]);
-      await log(trip_id, "claude.log_expenses", { expenses: rows.map((r) => ({ note: r.note, amount: r.amount })) });
+      await log(trip_id, "claude.log_expenses", { expenses: rows.map((r) => ({ note: r.note, amount: r.amount, currency: r.currency })) });
       return ok({ saved: rows.length, revision: await revisionOf(trip_id) });
     },
   );

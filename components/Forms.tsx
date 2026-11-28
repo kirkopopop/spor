@@ -4,10 +4,12 @@ import { useEffect, useMemo, useState } from "react";
 import type { Booking, Day, Expense, Split, Stop, Trip } from "@/lib/types";
 import { addNote, deleteBooking, deleteExpense, saveExpense, deleteStop, saveBooking, saveStop, useCanEdit, usePeople, useTrip } from "@/lib/store";
 import { dayMonth, todayIn } from "@/lib/format";
-import { dayOf, EXPENSE_CATEGORIES } from "@/lib/money";
+import { CATEGORIES, categoryOf, dayOf, partsOf, payerOf, splitGap, tripPeople } from "@/lib/money";
+import { CURRENCIES } from "@/lib/fx";
+import { useTripChoice } from "@/lib/useRates";
 import { tripPlace } from "@/lib/destination";
 import { searchPlaces, type PlaceResult } from "@/lib/countries";
-import { Close, Pin } from "./icons";
+import { Check, Close, Pin, Plus } from "./icons";
 
 // Small forms for edits made by hand on the phone. Planning stays with Claude;
 // these cover the quick fixes: a stop, an expense, a note.
@@ -201,44 +203,89 @@ export function StopForm({ trip, day, stop, onDone }: { trip: Trip; day: Day; st
   );
 }
 
-/** A category's name: the trip's budget label for it, else the word capitalised. */
-export const categoryLabel = (trip: Trip, c: string) => trip.budget.find((b) => b.category === c)?.label ?? c[0].toUpperCase() + c.slice(1);
+const SPLIT_MODES: { value: Split["mode"]; label: string }[] = [
+  { value: "equal", label: "Equally" },
+  { value: "exact", label: "Amounts" },
+  { value: "percent", label: "%" },
+  { value: "shares", label: "Shares" },
+];
+const num = (s: string) => Number(s.replace(",", "."));
+const two = (n: number) => (Math.round(n * 100) / 100).toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /**
- * An expense by hand, new or to edit: how much, what, who paid, whether it's split evenly or one
- * person's, its category and the trip day it counts on.
+ * An expense by hand, new or to edit: how much and in what currency, what it was, its category,
+ * who paid, who it was for (anyone, with the app or not) and how it splits between them, as
+ * Splitwise does: equally, exact amounts, percentages or shares. And the trip day it counts on.
  */
 export function ExpenseForm({ trip, expense, stopId, onDone }: { trip: Trip; expense?: Expense; stopId?: string; onDone: () => void }) {
-  const { members: people, me } = usePeople();
-  const members = trip.members ?? people; // the people on this trip
+  const { members: accounts, me } = usePeople();
+  const people = tripPeople(trip, trip.members ?? accounts);
+  const myName = people.nameOfUser(me);
   const canEdit = useCanEdit(trip);
-  const categories = [...new Set([...EXPENSE_CATEGORIES, ...trip.budget.map((b) => b.category), ...(expense ? [expense.category] : [])])];
   const today = todayIn(trip.timezone);
   const dates = trip.days.map((d) => d.date);
+  const [lastCurrency, setLastCurrency] = useTripChoice(trip.id, "paid-in", trip.currency);
+  const start = expense ? partsOf(expense, people) : undefined;
+  const startSplit = expense?.split && "mode" in expense.split ? expense.split : undefined;
+
   const [amount, setAmount] = useState(expense ? String(expense.amount) : "");
+  const [currency, setCurrency] = useState(expense?.currency ?? lastCurrency);
   const [note, setNote] = useState(expense?.note ?? "");
-  const [paidBy, setPaidBy] = useState(expense?.paidBy ?? me ?? "");
-  const startSplit = expense?.split;
-  const [splitKind, setSplitKind] = useState<"even" | "one">(startSplit && startSplit.kind !== "even" ? "one" : "even");
-  const [forWho, setForWho] = useState(startSplit?.kind === "for" ? startSplit.userId : (expense?.paidBy ?? me ?? ""));
-  const [category, setCategory] = useState(expense?.category ?? "food");
+  const [category, setCategory] = useState<string>(expense ? categoryOf(expense.category) : "food");
+  const [names, setNames] = useState(people.names);
+  const [payer, setPayer] = useState(expense ? (payerOf(expense, people) ?? "") : (myName ?? people.names[0] ?? ""));
+  const [mode, setMode] = useState<Split["mode"]>(startSplit?.mode ?? "equal");
+  const [inSplit, setInSplit] = useState<string[]>(start ? [...start.keys()] : people.names);
+  const [values, setValues] = useState<Record<string, string>>(() =>
+    startSplit && startSplit.mode !== "equal" ? Object.fromEntries(Object.entries(startSplit.parts).map(([k, v]) => [k, String(v)])) : {},
+  );
+  const [adding, setAdding] = useState<"payer" | "split">();
   const [day, setDay] = useState(expense ? dayOf(expense, trip.timezone) : dates.includes(today) ? today : (dates[0] ?? ""));
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const value = Number(amount.replace(",", "."));
-  const valid = value > 0 && value < 100000;
-  const nameOf = (id: string) => (id === me ? "Me" : (members.find((m) => m.userId === id)?.name.split(" ")[0] ?? "Someone"));
+
+  const total = num(amount);
+  const amountOk = total > 0 && total < 1e7;
+  const split: Split = {
+    mode,
+    parts: Object.fromEntries(
+      inSplit.map((n) => [n, mode === "equal" ? 1 : num(values[n] ?? "")] as const).filter(([, v]) => v > 0 && Number.isFinite(v)),
+    ),
+  };
+  const gap = amountOk ? splitGap(split, total) : 0;
+  const preview = amountOk ? partsOf({ id: "", amount: total, currency, category, split, spentAt: "" }, people) : new Map<string, number>();
+  const valid = amountOk && !!payer && Object.keys(split.parts).length > 0 && gap === 0;
+
+  function toggle(n: string) {
+    setInSplit(inSplit.includes(n) ? inSplit.filter((x) => x !== n) : [...inSplit, n]);
+    if (mode === "shares" && !values[n]) setValues({ ...values, [n]: "1" });
+  }
+  function addPerson(name: string) {
+    const n = name.trim().split(/\s+/)[0];
+    if (!n) return;
+    const known = names.find((x) => x.toLowerCase() === n.toLowerCase()) ?? n;
+    if (!names.includes(known)) setNames([...names, known]);
+    if (adding === "payer") setPayer(known);
+    else if (!inSplit.includes(known)) toggle(known);
+    setAdding(undefined);
+  }
+  function pickMode(m: Split["mode"]) {
+    setMode(m);
+    if (m === "shares") setValues(Object.fromEntries(inSplit.map((n) => [n, values[n] && num(values[n]) > 0 ? values[n] : "1"])));
+    else if (m === "exact" || m === "percent") setValues({});
+  }
 
   function save(e: React.FormEvent) {
     e.preventDefault();
     if (!valid) return;
-    const split: Split = splitKind === "even" ? { kind: "even" } : { kind: "for", userId: forWho || paidBy };
+    setLastCurrency(currency);
     saveExpense(trip.id, {
       id: expense?.id,
       spentAt: expense?.spentAt,
-      amount: Math.round(value * 100) / 100,
-      currency: trip.currency,
+      amount: Math.round(total * 100) / 100,
+      currency,
       category,
-      paidBy: paidBy || undefined,
+      payer,
+      paidBy: people.userOf(payer),
       split,
       day: day || undefined,
       stopId: expense ? expense.stopId : stopId,
@@ -248,40 +295,95 @@ export function ExpenseForm({ trip, expense, stopId, onDone }: { trip: Trip; exp
   }
 
   if (!canEdit) return <ViewOnly />;
+  const label = "px-1 text-[13px] font-medium text-muted";
   return (
-    <form onSubmit={save} className="flex flex-col gap-3 pr-10">
+    <form onSubmit={save} className="flex flex-col gap-4 pr-10">
       <h3 className="text-xl font-bold tracking-[-0.02em]">{expense ? "Edit expense" : "Expense"}</h3>
-      <label>
-        <span className="sr-only">Amount in {trip.currency}</span>
-        <input autoFocus={!expense} required inputMode="decimal" placeholder={`Amount, ${trip.currency}`} value={amount}
-          onChange={(e) => setAmount(e.target.value)} className={`${field} text-[22px] font-semibold`} />
-      </label>
+      <div className="flex gap-2">
+        <label className="min-w-0 flex-1">
+          <span className="sr-only">Amount</span>
+          <input autoFocus={!expense} required inputMode="decimal" placeholder="Amount" value={amount}
+            onChange={(e) => setAmount(e.target.value)} className={`${field} text-[22px] font-semibold`} />
+        </label>
+        <label className="w-28 shrink-0">
+          <span className="sr-only">Currency</span>
+          <select value={currency} onChange={(e) => setCurrency(e.target.value)} className={`${field} px-3 text-[17px] font-semibold`}>
+            {CURRENCIES.map((c) => (
+              <option key={c}>{c}</option>
+            ))}
+          </select>
+        </label>
+      </div>
       <label>
         <span className="sr-only">What</span>
         <input placeholder="What, e.g. Fish and chips" value={note} onChange={(e) => setNote(e.target.value)} className={field} maxLength={200} />
       </label>
-      {members.length > 1 && (
-        <div className="flex flex-col gap-1.5">
-          <span className="px-1 text-[13px] font-medium text-muted">Paid by</span>
-          <People value={paidBy} onChange={setPaidBy} ids={members.map((m) => m.userId)} nameOf={nameOf} label="Paid by" />
+
+      <div className="flex flex-col gap-1.5">
+        <span className={label}>Category</span>
+        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Category">
+          {CATEGORIES.map((c) => (
+            <button key={c.key} type="button" role="radio" aria-checked={c.key === category} onClick={() => setCategory(c.key)}
+              className={`hit rounded-full px-3 py-2 text-[14px] ${c.key === category ? "bg-accent font-semibold text-on-fill" : "bg-soft text-ink-2"}`}>
+              <span aria-hidden="true" className="mr-1">{c.icon}</span>
+              {c.label}
+            </button>
+          ))}
         </div>
-      )}
-      {members.length > 1 && (
-        <div className="flex flex-col gap-1.5">
-          <span className="px-1 text-[13px] font-medium text-muted">Split</span>
-          <Segmented label="Split" value={splitKind} onChange={setSplitKind}
-            options={[{ value: "even", label: `Evenly, ${members.length} ways` }, { value: "one", label: "One person's" }]} />
-          {splitKind === "one" && <People value={forWho} onChange={setForWho} ids={members.map((m) => m.userId)} nameOf={nameOf} label="Whose" />}
-        </div>
-      )}
-      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Category">
-        {categories.map((c) => (
-          <button key={c} type="button" role="radio" aria-checked={c === category} onClick={() => setCategory(c)}
-            className={`hit rounded-full px-3 py-2 text-[13px] ${c === category ? "bg-accent text-on-fill" : "bg-soft text-ink-2"}`}>
-            {categoryLabel(trip, c)}
-          </button>
-        ))}
       </div>
+
+      <div className="flex flex-col gap-1.5">
+        <span className={label}>Paid by</span>
+        <div role="radiogroup" aria-label="Paid by" className="flex flex-wrap gap-2">
+          {names.map((n) => (
+            <button key={n} type="button" role="radio" aria-checked={n === payer} onClick={() => setPayer(n)}
+              className={`hit rounded-full px-3.5 py-2 text-[14px] transition-colors ${n === payer ? "bg-ink font-semibold text-on-ink" : "bg-soft text-ink-2"}`}>
+              {n === myName ? "Me" : n}
+            </button>
+          ))}
+          <AddPersonChip open={adding === "payer"} onOpen={() => setAdding("payer")} onAdd={addPerson} onCancel={() => setAdding(undefined)} />
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <span className={label}>Split</span>
+        <Segmented label="Split" value={mode} onChange={pickMode} options={SPLIT_MODES} />
+        <ul className="divide-y divide-divider rounded-xl bg-soft/60 px-3">
+          {names.map((n) => {
+            const on = inSplit.includes(n);
+            return (
+              <li key={n} className="flex min-h-12 items-center gap-3">
+                <button type="button" role="checkbox" aria-checked={on} onClick={() => toggle(n)} className="press flex min-h-12 flex-1 items-center gap-3 text-left">
+                  <span className={`flex size-[22px] shrink-0 items-center justify-center rounded-md ${on ? "bg-accent text-on-fill" : "border-[1.5px] border-faint"}`}>
+                    {on && <Check size={14} />}
+                  </span>
+                  <span className="text-[15px]">{n === myName ? "Me" : n}</span>
+                </button>
+                {on && mode !== "equal" && (
+                  <label className="flex items-center gap-1 text-[14px] text-muted">
+                    <span className="sr-only">{mode === "exact" ? `${n}'s amount` : mode === "percent" ? `${n}'s percent` : `${n}'s shares`}</span>
+                    <input inputMode="decimal" value={values[n] ?? ""} placeholder="0" onChange={(e) => setValues({ ...values, [n]: e.target.value })}
+                      className="h-9 w-20 rounded-lg border border-line bg-card px-2 text-right text-[15px] text-ink outline-none focus:border-accent" />
+                    {mode === "percent" && "%"}
+                  </label>
+                )}
+                {on && mode !== "exact" && preview.has(n) && (
+                  <span className="tnum w-20 shrink-0 text-right text-[14px] text-muted">{two(preview.get(n)!)}</span>
+                )}
+              </li>
+            );
+          })}
+          <li className="flex min-h-12 items-center">
+            <AddPersonChip open={adding === "split"} onOpen={() => setAdding("split")} onAdd={addPerson} onCancel={() => setAdding(undefined)} />
+          </li>
+        </ul>
+        {amountOk && gap !== 0 && (mode === "exact" || mode === "percent") && (
+          <p className="tnum px-1 text-[14px] text-danger">
+            {mode === "exact" ? `${currency} ${two(Math.abs(gap))}` : `${Math.abs(gap)}%`} {gap > 0 ? "left to split" : "too much"}
+          </p>
+        )}
+      </div>
+
       {dates.length > 0 && (
         <label className="text-[13px] font-medium text-muted">
           <span className="px-1">Day</span>
@@ -306,17 +408,31 @@ export function ExpenseForm({ trip, expense, stopId, onDone }: { trip: Trip; exp
   );
 }
 
-/** One person out of the trip's, as chips that wrap: fits two people or six. */
-function People({ value, onChange, ids, nameOf, label }: { value: string; onChange: (id: string) => void; ids: string[]; nameOf: (id: string) => string; label: string }) {
+/** "+ Someone": a name for a traveller who isn't on the list yet (no app needed). */
+function AddPersonChip({ open, onOpen, onAdd, onCancel }: { open: boolean; onOpen: () => void; onAdd: (name: string) => void; onCancel: () => void }) {
+  const [name, setName] = useState("");
+  if (!open)
+    return (
+      <button type="button" onClick={onOpen} className="hit inline-flex items-center gap-1 rounded-full px-2 py-2 text-[14px] font-medium text-accent">
+        <Plus size={15} /> Someone
+      </button>
+    );
   return (
-    <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-2">
-      {ids.map((id) => (
-        <button key={id} type="button" role="radio" aria-checked={id === value} onClick={() => onChange(id)}
-          className={`hit rounded-full px-3.5 py-2 text-[14px] transition-colors ${id === value ? "bg-ink font-semibold text-on-ink" : "bg-soft text-ink-2"}`}>
-          {nameOf(id)}
-        </button>
-      ))}
-    </div>
+    <span className="flex items-center gap-1.5">
+      <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="First name" maxLength={40} aria-label="First name"
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            onAdd(name);
+            setName("");
+          }
+          if (e.key === "Escape") onCancel();
+        }}
+        className="h-9 w-32 rounded-full border border-line bg-card px-3 text-[14px] text-ink outline-none focus:border-accent" />
+      <button type="button" onClick={() => (onAdd(name), setName(""))} disabled={!name.trim()} className="hit px-1 text-[14px] font-semibold text-accent disabled:opacity-40">
+        Add
+      </button>
+    </span>
   );
 }
 

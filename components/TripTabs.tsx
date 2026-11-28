@@ -1,14 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import { dayMonth, money, plannedTotal } from "@/lib/format";
-import { balances, expensesByDay, settleUp, spending } from "@/lib/money";
+import { dayMonth, money, plannedTotal, todayIn } from "@/lib/format";
+import { balances, categoryInfo, dayOf, expensesByDay, partsOf, payerOf, plannedByCategory, settleUp, spending, tripPeople, type ToShown } from "@/lib/money";
+import { convert, CURRENCIES } from "@/lib/fx";
+import { useRates, useTripChoice } from "@/lib/useRates";
 import { deleteNote, saveBooking, useCanEdit, usePeople } from "@/lib/store";
 import type { Booking, Expense, Note, Trip } from "@/lib/types";
 import { Back, ChatIcon, Check } from "./icons";
 import { Fold } from "./Fold";
 import { Sheet } from "./Sheet";
-import { BookingForm, categoryLabel, ExpenseForm, NoteForm } from "./Forms";
+import { BookingForm, ExpenseForm, NoteForm } from "./Forms";
 
 function TabHeader({ trip, onBack }: { trip: Trip; onBack: () => void }) {
   return (
@@ -144,31 +146,43 @@ function BookingList({ bookings, trip, onOpen }: { bookings: Booking[]; trip: Tr
 const GROUP = "group";
 
 /**
- * The trip's money: who owes whom, where it went (for the group or one person: shared and
- * individual, by category and by day), and every expense by day, each one tappable to edit.
+ * The trip's money in one currency of your choice (each expense converted at its day's rate): who
+ * owes whom, where it went (for the group or one person: shared and individual, by category and by
+ * day), and every expense by day, each one tappable to edit.
  */
 export function MoneyTab({ trip, onBack }: { trip: Trip; onBack?: () => void }) {
-  const { members: people, me } = usePeople();
-  const members = trip.members ?? people; // expenses split among the people on this trip
-  const ids = members.map((m) => m.userId);
+  const { members: accounts, me } = usePeople();
+  const people = tripPeople(trip, trip.members ?? accounts);
+  const myName = people.nameOfUser(me);
   const canEdit = useCanEdit(trip);
   const [form, setForm] = useState<{ expense?: Expense }>();
   const [who, setWho] = useState(GROUP);
+  const [shownIn, setShownIn] = useTripChoice(trip.id, "shown-in", trip.currency);
   const expenses = trip.expenses ?? [];
-  const cur = trip.currency;
-  const first = (id?: string) => members.find((m) => m.userId === id)?.name.split(" ")[0] ?? "Someone";
-  const nameOf = (id?: string) => (id === me ? "You" : first(id));
-  const shownWho = who === GROUP || ids.includes(who) ? who : GROUP;
-  const bals = balances(expenses, ids);
+  const today = todayIn(trip.timezone);
+  const foreign = expenses.filter((e) => e.currency !== shownIn);
+  const rates = useRates(foreign.map((e) => dayOf(e, trip.timezone)), today, foreign.length > 0 || trip.currency !== shownIn);
+  const unconverted = rates ? foreign.filter((e) => convert(1, e.currency, shownIn, dayOf(e, trip.timezone), rates) == null).length : foreign.length;
+  const shown: ToShown = (a, e) => (rates ? (convert(a, e.currency, shownIn, dayOf(e, trip.timezone), rates) ?? 0) : e.currency === shownIn ? a : 0);
+  const cur = shownIn;
+  const nameOf = (n?: string) => (n && n === myName ? "You" : (n ?? "Someone"));
+  const bals = balances(expenses, people, shown);
   const transfers = settleUp(bals);
-  const view = spending(expenses, ids, trip.timezone, shownWho === GROUP ? undefined : shownWho);
-  const planned = plannedTotal(trip);
-  const byDay = expensesByDay(expenses, trip.timezone);
+  const names = bals.map((b) => b.name);
+  const shownWho = who === GROUP || names.includes(who) ? who : GROUP;
+  const view = spending(expenses, people, trip.timezone, shown, shownWho === GROUP ? undefined : shownWho);
+  const plannedIn = (n: number) => (trip.currency === shownIn ? n : rates ? (convert(n, trip.currency, shownIn, today, rates) ?? 0) : 0);
+  const planned = plannedIn(plannedTotal(trip));
+  const plannedCat = plannedByCategory(trip.budget);
+  const byDay = expensesByDay(expenses, trip.timezone, shown);
   const dayDates = [...new Set([...trip.days.map((d) => d.date), ...Object.keys(view.byDay)])].sort();
   const maxDay = Math.max(1, ...Object.values(view.byDay));
-  const plannedOf = (c: string) => trip.budget.find((b) => b.category === c)?.planned ?? 0;
-  const splitText = (e: Expense) =>
-    !e.split || e.split.kind === "even" ? "split evenly" : e.split.kind === "own" || e.split.userId === e.paidBy ? "not split" : `${first(e.split.userId)}'s`;
+  const splitText = (e: Expense) => {
+    const parts = [...partsOf(e, people).keys()];
+    if (parts.length === 1) return parts[0] === payerOf(e, people) ? "not split" : `for ${parts[0] === myName ? "you" : parts[0]}`;
+    const how = e.split && "mode" in e.split && e.split.mode !== "equal" ? "unevenly" : "evenly";
+    return `split ${how}, ${parts.length} people`;
+  };
 
   return (
     <>
@@ -177,30 +191,45 @@ export function MoneyTab({ trip, onBack }: { trip: Trip; onBack?: () => void }) 
         {expenses.length === 0 ? (
           <Empty>None yet.</Empty>
         ) : (
-          members.length > 1 && (
-            <section aria-label="Balance" className="rounded-2xl bg-bg px-3.5 py-4">
-              <h2 className="text-[13px] font-medium tracking-[0.02em] text-muted uppercase">Balance</h2>
-              {transfers.length === 0 ? (
-                <p className="mt-1 text-[20px] font-bold tracking-[-0.02em]">All square</p>
-              ) : (
-                transfers.map((t) => (
-                  <p key={`${t.from}-${t.to}`} className="tnum mt-1 text-[20px] leading-snug font-bold tracking-[-0.02em]">
-                    {nameOf(t.from)} {t.from === me ? "owe" : "owes"} {t.to === me ? "you" : first(t.to)} {money(t.amount, cur)}
-                  </p>
-                ))
-              )}
-              <ul className="tnum mt-3 flex flex-col gap-1 text-[14px] text-ink-2">
-                {bals.map((b) => (
-                  <li key={b.userId} className="flex justify-between gap-3">
-                    <span>{nameOf(b.userId)}</span>
-                    <span>
-                      paid <b className="font-semibold text-ink">{money(b.paid, cur)}</b> · share {money(b.share, cur)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )
+          <>
+            <div className="flex items-center justify-between gap-3 px-1">
+              <span className="text-[13px] text-muted">
+                {unconverted > 0 ? `${unconverted} ${unconverted === 1 ? "expense isn't" : "expenses aren't"} converted yet: rates load when online.` : "Each expense at its day's rate."}
+              </span>
+              <label className="flex shrink-0 items-center gap-1.5 text-[13px] text-muted">
+                Shown in
+                <select value={shownIn} onChange={(e) => setShownIn(e.target.value)} className="hit rounded-lg bg-soft px-2 py-1 text-[14px] font-semibold text-ink outline-none">
+                  {CURRENCIES.map((c) => (
+                    <option key={c}>{c}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            {names.length > 1 && (
+              <section aria-label="Balance" className="rounded-2xl bg-bg px-3.5 py-4">
+                <h2 className="text-[13px] font-medium tracking-[0.02em] text-muted uppercase">Balance</h2>
+                {transfers.length === 0 ? (
+                  <p className="mt-1 text-[20px] font-bold tracking-[-0.02em]">All square</p>
+                ) : (
+                  transfers.map((t) => (
+                    <p key={`${t.from}-${t.to}`} className="tnum mt-1 text-[20px] leading-snug font-bold tracking-[-0.02em]">
+                      {nameOf(t.from)} {t.from === myName ? "owe" : "owes"} {t.to === myName ? "you" : t.to} {money(t.amount, cur)}
+                    </p>
+                  ))
+                )}
+                <ul className="tnum mt-3 flex flex-col gap-1 text-[14px] text-ink-2">
+                  {bals.map((b) => (
+                    <li key={b.name} className="flex justify-between gap-3">
+                      <span>{nameOf(b.name)}</span>
+                      <span>
+                        paid <b className="font-semibold text-ink">{money(b.paid, cur)}</b> · share {money(b.share, cur)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+          </>
         )}
 
         <TabActions add="Add expense" onAdd={canEdit ? () => setForm({}) : undefined} ask={`In tur, look at the budget and spending for ${tripWords(trip)}. `} />
@@ -209,12 +238,12 @@ export function MoneyTab({ trip, onBack }: { trip: Trip; onBack?: () => void }) 
           <section aria-label="Spending" className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-[15px] font-semibold">Spending</h2>
-              {members.length > 1 && (
+              {names.length > 1 && (
                 <div role="radiogroup" aria-label="Whose spending" className="flex flex-wrap gap-1.5">
-                  {[GROUP, ...ids].map((id) => (
+                  {[GROUP, ...names].map((id) => (
                     <button key={id} type="button" role="radio" aria-checked={shownWho === id} onClick={() => setWho(id)}
                       className={`hit rounded-full px-3 py-1 text-[13px] transition-colors ${shownWho === id ? "bg-ink font-semibold text-on-ink" : "bg-soft text-ink-2"}`}>
-                      {id === GROUP ? "Group" : id === me ? "Me" : first(id)}
+                      {id === GROUP ? "Group" : id === myName ? "Me" : id}
                     </button>
                   ))}
                 </div>
@@ -224,35 +253,42 @@ export function MoneyTab({ trip, onBack }: { trip: Trip; onBack?: () => void }) 
             <div className="rounded-2xl bg-bg px-3.5 py-4">
               <div className="tnum flex items-baseline gap-1.5">
                 <span className="text-[26px] font-bold tracking-[-0.02em]">{money(view.total, cur)}</span>
-                {shownWho === GROUP && planned > 0 && <span className="text-sm text-muted">of {money(planned, cur)} planned</span>}
+                {shownWho === GROUP && planned > 0 && <span className="text-sm text-muted">of {money(Math.round(planned), cur)} planned</span>}
               </div>
               {shownWho === GROUP && planned > 0 && (
                 <div className="mt-3 h-2 overflow-hidden rounded bg-divider">
                   <div className="h-full bg-ink" style={{ width: `${Math.min(100, (view.total / planned) * 100)}%` }} />
                 </div>
               )}
-              {members.length > 1 && (
+              {names.length > 1 && (
                 <p className="tnum mt-2 text-[14px] text-ink-2">
                   Shared {money(view.shared, cur)} · Individual {money(view.individual, cur)}
                 </p>
               )}
               <ul className="mt-4 flex flex-col gap-3">
-                {view.byCategory.map((c) => (
-                  <li key={c.category} className="tnum">
-                    <div className="flex justify-between text-[15px]">
-                      <span>{categoryLabel(trip, c.category)}</span>
-                      <span>
-                        <b className="font-semibold">{money(c.total, cur)}</b>
-                        {shownWho === GROUP && plannedOf(c.category) > 0 && <span className="text-muted"> / {money(plannedOf(c.category), cur)}</span>}
-                      </span>
-                    </div>
-                    {members.length > 1 && (
-                      <div className="text-[13px] text-muted">
-                        {[c.shared > 0 && `Shared ${money(c.shared, cur)}`, c.individual > 0 && `Individual ${money(c.individual, cur)}`].filter(Boolean).join(" · ")}
+                {view.byCategory.map((c) => {
+                  const info = categoryInfo(c.category);
+                  const plan = shownWho === GROUP ? plannedIn(plannedCat[c.category] ?? 0) : 0;
+                  return (
+                    <li key={c.category} className="tnum">
+                      <div className="flex justify-between text-[15px]">
+                        <span>
+                          <span aria-hidden="true" className="mr-1.5">{info.icon}</span>
+                          {info.label}
+                        </span>
+                        <span>
+                          <b className="font-semibold">{money(c.total, cur)}</b>
+                          {plan > 0 && <span className="text-muted"> / {money(Math.round(plan), cur)}</span>}
+                        </span>
                       </div>
-                    )}
-                  </li>
-                ))}
+                      {names.length > 1 && (
+                        <div className="pl-6 text-[13px] text-muted">
+                          {[c.shared > 0 && `Shared ${money(c.shared, cur)}`, c.individual > 0 && `Individual ${money(c.individual, cur)}`].filter(Boolean).join(" · ")}
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             </div>
 
@@ -283,16 +319,23 @@ export function MoneyTab({ trip, onBack }: { trip: Trip; onBack?: () => void }) 
                 </div>
                 <ul className="divide-y divide-divider rounded-2xl bg-bg px-3.5">
                   {d.expenses.map((e) => {
+                    const info = categoryInfo(e.category);
+                    const payer = payerOf(e, people);
                     const body = (
                       <>
+                        <span aria-hidden="true" className="w-6 shrink-0 text-center text-[17px]">{info.icon}</span>
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-[15px]">{e.note || categoryLabel(trip, e.category)}</span>
+                          <span className="block truncate text-[15px]">{e.note || info.label}</span>
                           <span className="block truncate text-[13px] text-muted">
-                            {categoryLabel(trip, e.category)} · {e.paidBy ? `${nameOf(e.paidBy)} paid` : "Paid"}
-                            {members.length > 1 && ` · ${splitText(e)}`}
+                            {payer ? `${nameOf(payer)} paid` : "Paid"} · {splitText(e)}
                           </span>
                         </span>
-                        <span className="tnum shrink-0 text-[15px] font-semibold">{money(e.amount, cur)}</span>
+                        <span className="tnum shrink-0 text-right">
+                          <span className="block text-[15px] font-semibold">{money(e.amount, e.currency)}</span>
+                          {e.currency !== cur && rates && convert(e.amount, e.currency, cur, d.date, rates) != null && (
+                            <span className="block text-[12px] text-muted">≈ {money(Math.round(shown(e.amount, e) * 100) / 100, cur)}</span>
+                          )}
+                        </span>
                       </>
                     );
                     return (

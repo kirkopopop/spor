@@ -31,8 +31,8 @@ export type NoteRow = {
   body: string; created_at: string; via?: "claude" | null;
 };
 export type ExpenseRow = {
-  id: string; trip_id: string; amount: Num; currency: Trip["currency"]; category: string; paid_by: string | null;
-  stop_id: string | null; note: string | null; spent_at: string; split?: unknown; day?: string | null;
+  id: string; trip_id: string; amount: Num; currency: string; category: string; paid_by: string | null;
+  stop_id: string | null; note: string | null; spent_at: string; split?: unknown; day?: string | null; payer?: string | null;
 };
 export type MemberRow = { user_id: string; role: Role; profiles?: { display_name: string } | null };
 export type TripRow = {
@@ -143,7 +143,7 @@ export function rowsToTrip(r: TripRow): Trip {
       (e): Expense =>
         clean({
           id: e.id, amount: Number(e.amount), currency: e.currency, category: e.category, paidBy: opt(e.paid_by),
-          split: splitOf(e.split), day: opt(e.day), stopId: opt(e.stop_id), note: opt(e.note), spentAt: e.spent_at,
+          payer: opt(e.payer), split: splitOf(e.split), day: opt(e.day), stopId: opt(e.stop_id), note: opt(e.note), spentAt: e.spent_at,
         }),
     ),
   });

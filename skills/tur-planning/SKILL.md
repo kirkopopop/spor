@@ -37,7 +37,7 @@ Order matters, because stops point at bookings and days:
 5. **`set_budget`**: replaces the plan. Totals for the whole party per category (e.g. flights, stay, food, transport, tickets), covering every booking and hotel night.
 6. **`upsert_spare_ideas`**: at least three indoor ideas per city, with `minutes`, `indoor`, coordinates and a one-line note.
 
-**Money spent** (during or after the trip, only what a traveller tells you): `log_expenses` with amount, category, what it was, who paid (a member's user id), the trip day, and the split: `even`, or the user id of the one person it was for.
+**Money spent** (during or after the trip, only what a traveller tells you): `log_expenses` with amount and currency, a category (food, drinks, transport, tickets, stay, shopping, other: the kind of spending, not the place), what it was, who paid and who it was for by first name (people without tur too), the trip day, and the split: equal, exact amounts, percentages or shares.
 
 **Changing a trip:** always `get_trip` first and use the ids it returns. To move a stop, send it again with its `id` and the new `date`/`time`. Delete only stops that are really gone (`delete_stops`), and never one a traveller just ticked or picked without asking. Change the bookings list and budget together with the stops they belong to.
 

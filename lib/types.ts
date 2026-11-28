@@ -92,16 +92,22 @@ export type Note = {
   createdAt: string;
 };
 
-/** Who an expense is for: everyone on the trip evenly, one person entirely, or only whoever paid. */
-export type Split = { kind: "even" } | { kind: "for"; userId: string } | { kind: "own" };
+/**
+ * How an expense is shared among the people named (by first name, app or not), as Splitwise does:
+ * equally, exact amounts, percentages, or shares (2 for a couple, 1 for one person).
+ */
+export type Split = { mode: "equal" | "exact" | "percent" | "shares"; parts: Record<string, number> };
+/** Splits saved before named people: everyone on the trip evenly, one account entirely, or only whoever paid. */
+export type OldSplit = { kind: "even" } | { kind: "for"; userId: string } | { kind: "own" };
 
 export type Expense = {
   id: string;
   amount: number;
-  currency: Trip["currency"];
+  currency: string; // what it was paid in; summaries convert at the day's rate
   category: string;
-  paidBy?: string; // user id
-  split?: Split; // absent: even
+  payer?: string; // who paid, by first name
+  paidBy?: string; // their user id, when they have the app (older expenses have only this)
+  split?: Split | OldSplit; // absent: everyone evenly
   day?: string; // the trip day it counts on (YYYY-MM-DD); absent: the day it was added
   stopId?: string;
   note?: string; // what it was: "Fish and chips"

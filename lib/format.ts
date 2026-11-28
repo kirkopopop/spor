@@ -45,12 +45,12 @@ export function daysUntil(iso: string, timeZone: string, now = new Date()): numb
   return Math.round((parse(iso).getTime() - parse(todayIn(timeZone, now)).getTime()) / 86_400_000);
 }
 
-const SYMBOL: Record<Trip["currency"], string> = { EUR: "€", GBP: "£", DKK: "kr ", USD: "$" };
+const SYMBOL: Record<string, string> = { EUR: "€", GBP: "£", DKK: "kr ", USD: "$", SEK: "kr ", NOK: "kr ", JPY: "¥", CHF: "CHF ", PLN: "zł ", CZK: "Kč " };
 
 /** "€1,450" for round amounts, "€12.50" when there are cents. */
-export const money = (n: number, cur: Trip["currency"]) => {
+export const money = (n: number, cur: string) => {
   const cents = Math.round(n * 100) % 100 !== 0;
-  return `${SYMBOL[cur]}${n.toLocaleString("en-GB", { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: cents ? 2 : 0 })}`;
+  return `${SYMBOL[cur] ?? `${cur} `}${n.toLocaleString("en-GB", { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: cents ? 2 : 0 })}`;
 };
 
 export const toMin = (t: string) => {
