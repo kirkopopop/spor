@@ -82,6 +82,7 @@ export function Row({
   onClick,
   trailing,
   chevron,
+  label,
   className = "",
 }: {
   children: React.ReactNode;
@@ -89,6 +90,7 @@ export function Row({
   onClick?: () => void;
   trailing?: React.ReactNode;
   chevron?: boolean;
+  label?: string; // the accessible name, when the content reads poorly as one
   className?: string;
 }) {
   const inner = (
@@ -103,7 +105,7 @@ export function Row({
     </>
   );
   const cls = `flex min-h-12 w-full items-center gap-3 px-4 py-3 text-left ${className}`;
-  if (href) return <Link href={href} className={`press ${cls}`}>{inner}</Link>;
-  if (onClick) return <button type="button" onClick={onClick} className={`press ${cls}`}>{inner}</button>;
+  if (href) return <Link href={href} aria-label={label} className={`press ${cls}`}>{inner}</Link>;
+  if (onClick) return <button type="button" onClick={onClick} aria-label={label} className={`press ${cls}`}>{inner}</button>;
   return <div className={cls}>{inner}</div>;
 }

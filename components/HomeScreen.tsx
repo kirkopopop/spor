@@ -190,7 +190,7 @@ export function TripGroup({ title, trips }: { title: string; trips: Trip[] }) {
   return (
     <Group title={title}>
       {trips.map((t) => (
-        <Row key={t.id} href={`/trips/${t.id}`} chevron>
+        <Row key={t.id} href={`/trips/${t.id}`} label={`${t.name}, ${t.startDate ? dateRange(t.startDate, t.endDate) : "no dates yet"}`} chevron>
           <div className="flex items-center gap-3.5">
             <TripTile trip={t} />
             <div className="min-w-0">

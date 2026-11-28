@@ -22,7 +22,7 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
     <div role="radiogroup" aria-label={label} className="grid gap-0.5 rounded-xl bg-soft p-0.5" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
       {options.map((o) => (
         <button key={o.value} type="button" role="radio" aria-checked={o.value === value} onClick={() => onChange(o.value)}
-          className={`flex items-center justify-center gap-1.5 rounded-[10px] py-2 text-[13px] transition-colors ${o.value === value ? "bg-raised font-semibold text-ink shadow-[var(--shadow-card)]" : "text-ink-2"}`}>
+          className={`hit flex items-center justify-center gap-1.5 rounded-[10px] py-2 text-[13px] transition-colors ${o.value === value ? "bg-raised font-semibold text-ink shadow-[var(--shadow-card)]" : "text-ink-2"}`}>
           {o.icon}
           {o.label}
         </button>

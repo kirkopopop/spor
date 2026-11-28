@@ -147,35 +147,14 @@ export default function Login() {
   };
 
   return (
-    <main className="relative flex min-h-dvh flex-col bg-[#120d0a] min-[900px]:grid min-[900px]:grid-cols-[1.15fr_1fr] min-[900px]:bg-bg">
-      {/* The photo: full-bleed behind the sheet on a phone, an inset panel on a laptop. */}
-      <section className="absolute inset-0 overflow-hidden min-[900px]:relative min-[900px]:m-4 min-[900px]:rounded-[28px]">
-        {/* Art-directed: a tall street for a tall phone, the wide train window for a laptop. Only one downloads. */}
-        <picture>
-          <source media="(min-width: 900px)" srcSet={wide} sizes="55vw" />
-          <img
-            {...tall}
-            alt="Travel: a London street at dusk, or a valley through a train window"
-            className="absolute inset-0 h-full w-full object-cover object-[50%_58%] min-[900px]:object-[52%_42%] [animation:settle_2.4s_cubic-bezier(.16,1,.3,1)_both]"
-          />
-        </picture>
-        <div className="absolute inset-0 bg-[linear-gradient(to_bottom,rgb(0_0_0/0.45),transparent_28%,transparent_52%,rgb(0_0_0/0.55))]" />
-        <div className="absolute top-[max(20px,env(safe-area-inset-top))] left-5 flex items-center gap-2.5 min-[900px]:top-7 min-[900px]:left-7">
-          <Mark />
-          <span className="text-[22px] font-bold tracking-[-0.03em] text-white">tur</span>
-        </div>
-        <p className="absolute right-5 bottom-[calc(min(46dvh,420px)+16px)] left-5 text-[34px] leading-[1.08] font-bold tracking-[-0.03em] text-balance text-white [text-shadow:0_1px_12px_rgb(0_0_0/0.35)] min-[900px]:right-auto min-[900px]:bottom-9 min-[900px]:left-8 min-[900px]:max-w-[13ch] min-[900px]:text-[48px] [animation:rise_700ms_200ms_cubic-bezier(.16,1,.3,1)_both]">
-          Trips, planned and lived.
-        </p>
-        <span className="absolute top-[max(28px,calc(env(safe-area-inset-top)+8px))] right-4 text-[10px] text-white/65 min-[900px]:top-auto min-[900px]:right-5 min-[900px]:bottom-4">
-          <span className="min-[900px]:hidden">Photo: Lachlan Gowen / Unsplash</span>
-          <span className="hidden min-[900px]:inline">Photo: Abby Rurenko / Unsplash</span>
-        </span>
-      </section>
-
-      {/* The sign-in: a sheet over the photo on a phone, its own column on a laptop. */}
-      <section className="relative z-10 mt-auto rounded-t-[28px] bg-card px-6 pt-7 pb-[max(28px,env(safe-area-inset-bottom))] shadow-[var(--shadow-sheet)] [animation:sheet-up_520ms_120ms_cubic-bezier(.16,1,.3,1)_both] min-[900px]:mt-0 min-[900px]:flex min-[900px]:flex-col min-[900px]:justify-center min-[900px]:rounded-none min-[900px]:bg-transparent min-[900px]:px-16 min-[900px]:shadow-none min-[900px]:[animation:none]">
+    <main className="relative flex min-h-dvh flex-col bg-card min-[900px]:grid min-[900px]:grid-cols-[1.15fr_1fr] min-[900px]:bg-bg">
+      {/* The sign-in comes first on a phone, the photo under it; on a laptop, the form is the right column. */}
+      <section className="relative z-10 px-6 pt-[max(24px,env(safe-area-inset-top))] pb-7 min-[900px]:flex min-[900px]:flex-col min-[900px]:justify-center min-[900px]:px-16 min-[900px]:py-0">
         <div className="mx-auto w-full max-w-[380px]">
+          <div className="mb-6 flex items-center gap-2.5 min-[900px]:hidden">
+            <Mark />
+            <span className="text-[22px] font-bold tracking-[-0.03em]">tur</span>
+          </div>
           {sent ? (
             <div aria-live="polite">
               <span className="flex size-12 items-center justify-center rounded-full bg-ok-soft text-ok">
@@ -314,6 +293,31 @@ export default function Login() {
           )}
         </div>
       </section>
+      {/* The photo: a band above the form on a phone, an inset panel on a laptop. */}
+      <section className="relative mx-4 mb-[max(16px,env(safe-area-inset-bottom))] min-h-[240px] flex-1 overflow-hidden rounded-[28px] bg-[#120d0a] min-[900px]:order-first min-[900px]:m-4">
+        {/* Art-directed: a tall street for a tall phone, the wide train window for a laptop. Only one downloads. */}
+        <picture>
+          <source media="(min-width: 900px)" srcSet={wide} sizes="55vw" />
+          <img
+            {...tall}
+            alt="Travel: a London street at dusk, or a valley through a train window"
+            className="absolute inset-0 h-full w-full object-cover object-[50%_58%] min-[900px]:object-[52%_42%] [animation:settle_2.4s_cubic-bezier(.16,1,.3,1)_both]"
+          />
+        </picture>
+        <div className="absolute inset-0 bg-[linear-gradient(to_bottom,rgb(0_0_0/0.45),transparent_28%,transparent_52%,rgb(0_0_0/0.55))]" />
+        <div className="absolute top-7 left-7 hidden items-center gap-2.5 min-[900px]:flex">
+          <Mark />
+          <span className="text-[22px] font-bold tracking-[-0.03em] text-white">tur</span>
+        </div>
+        <p className="absolute right-5 bottom-5 left-5 text-[28px] leading-[1.08] font-bold tracking-[-0.03em] text-balance text-white [text-shadow:0_1px_12px_rgb(0_0_0/0.35)] min-[900px]:right-auto min-[900px]:bottom-9 min-[900px]:left-8 min-[900px]:max-w-[13ch] min-[900px]:text-[48px] [animation:rise_700ms_200ms_cubic-bezier(.16,1,.3,1)_both]">
+          Trips, planned and lived.
+        </p>
+        <span className="absolute top-3 right-4 text-[10px] text-white/65 min-[900px]:top-auto min-[900px]:right-5 min-[900px]:bottom-4">
+          <span className="min-[900px]:hidden">Photo: Lachlan Gowen / Unsplash</span>
+          <span className="hidden min-[900px]:inline">Photo: Abby Rurenko / Unsplash</span>
+        </span>
+      </section>
+
     </main>
   );
 }

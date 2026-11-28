@@ -236,7 +236,7 @@ function Segmented({
           role="radio"
           aria-checked={value === o.value}
           onClick={() => onChange(o.value)}
-          className={`tnum rounded-full px-3 py-1 text-[13px] transition-colors ${value === o.value ? "bg-ink font-semibold text-on-ink" : "text-ink-2 hover:text-ink"}`}
+          className={`hit tnum rounded-full px-3 py-1 text-[13px] transition-colors ${value === o.value ? "bg-ink font-semibold text-on-ink" : "text-ink-2 hover:text-ink"}`}
         >
           {o.label}
           {o.count != null && <span className={`ml-1 ${value === o.value ? "opacity-70" : "text-muted"}`}>{o.count}</span>}

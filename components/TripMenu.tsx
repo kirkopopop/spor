@@ -146,11 +146,11 @@ export function TripEditForm({ trip, onDone }: { trip: Trip; onDone: () => void 
       <div className="grid grid-cols-2 gap-2">
         <label className="text-[13px] text-muted">
           From
-          <input type="date" value={start} onChange={(e) => (setStart(e.target.value), setConfirming(false))} className={`${field} mt-1`} />
+          <input type="date" aria-label="From" value={start} onChange={(e) => (setStart(e.target.value), setConfirming(false))} className={`${field} mt-1`} />
         </label>
         <label className="text-[13px] text-muted">
           To
-          <input type="date" value={end} min={start || undefined} onChange={(e) => (setEnd(e.target.value), setConfirming(false))} className={`${field} mt-1`} />
+          <input type="date" aria-label="To" value={end} min={start || undefined} onChange={(e) => (setEnd(e.target.value), setConfirming(false))} className={`${field} mt-1`} />
         </label>
       </div>
       <label className="text-[13px] text-muted">

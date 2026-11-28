@@ -160,14 +160,14 @@ function TravelSheet({ today, travel }: { today: string; travel: Travel }) {
       </div>
 
       {years.length > 0 && (
-        <div role="radiogroup" aria-label="Year" className="-mx-5 flex gap-2 overflow-x-auto px-5 [scrollbar-width:none]">
+        <div role="radiogroup" aria-label="Year" className="-mx-5 -my-1.5 flex gap-2 overflow-x-auto px-5 py-1.5 [scrollbar-width:none]">
           {[ALL, ...years].map((y) => (
             <button
               key={y}
               role="radio"
               aria-checked={shownRange === y}
               onClick={() => setRange(y)}
-              className={`press tnum shrink-0 rounded-full px-3.5 py-1.5 text-[14px] transition-colors ${
+              className={`press hit tnum shrink-0 rounded-full px-3.5 py-1.5 text-[14px] transition-colors ${
                 shownRange === y ? "bg-ink font-semibold text-on-ink" : "bg-soft text-ink-2"
               }`}
             >
@@ -495,7 +495,7 @@ function FlightForm({
 
       <label>
         <span className="mb-1 block px-1 text-[13px] font-medium text-muted">Date</span>
-        <input type="date" required value={date} max="2100-12-31" onChange={(e) => setDate(e.target.value)} className={field} />
+        <input type="date" aria-label="Date" required value={date} max="2100-12-31" onChange={(e) => setDate(e.target.value)} className={field} />
       </label>
       <AirportField label="From" value={from} onChange={setFrom} airports={airports} />
       <AirportField label="To" value={to} onChange={setTo} airports={airports} />
@@ -650,7 +650,7 @@ function Segmented({ label, options, value, onChange }: { label: string; options
           role="radio"
           aria-checked={value === o.value}
           onClick={() => onChange(o.value)}
-          className={`tnum rounded-full px-3 py-1 text-[13px] transition-colors ${value === o.value ? "bg-raised font-semibold text-ink shadow-[var(--shadow-card)]" : "text-ink-2"}`}
+          className={`hit tnum rounded-full px-3 py-1 text-[13px] transition-colors ${value === o.value ? "bg-raised font-semibold text-ink shadow-[var(--shadow-card)]" : "text-ink-2"}`}
         >
           {o.label}
         </button>

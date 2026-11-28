@@ -66,45 +66,90 @@ export function SettingsScreen() {
 
   return (
     <Screen title="Settings">
-      <Group>
-        <Row>
-          <div className="flex items-center gap-3.5">
-            <div className="flex size-12 items-center justify-center rounded-full bg-ink text-[19px] font-semibold text-on-ink">
-              {(meMember?.name ?? email ?? "?")[0].toUpperCase()}
-            </div>
-            <div className="min-w-0">
-              <div className="truncate text-[18px] font-semibold">{meMember?.name ?? "You"}</div>
-              <div className="truncate text-[14px] text-muted">{email}</div>
-            </div>
-          </div>
-        </Row>
-      </Group>
-
       {notice && (
-        <p role="status" className="-my-3 px-4 text-[14px] text-ink-2">
+        <p role="status" className="-mb-3 px-4 text-[14px] text-ink-2">
           {notice}
         </p>
       )}
 
-      <Group title="Account">
-        <Row onClick={() => setSheet({ kind: "name" })} trailing={meMember?.name} chevron>
-          <span className="text-[16px]">Name</span>
-        </Row>
-        <Row trailing={<span className="block max-w-48 truncate">{email}</span>}>
-          <span className="text-[16px]">Email</span>
-        </Row>
-        <Row onClick={() => setSheet({ kind: "password" })} chevron>
-          <span className="text-[16px]">Password</span>
+      <Group title="Preferences">
+        <Row
+          trailing={
+            <div role="radiogroup" aria-label="Appearance" className="flex rounded-lg bg-soft p-0.5">
+              {(["system", "light", "dark"] as const).map((t) => (
+                <button
+                  key={t}
+                  role="radio"
+                  aria-checked={prefs.theme === t}
+                  onClick={() => savePrefs({ theme: t }).catch((e) => setNotice(e.message))}
+                  className={`hit rounded-md px-3 py-1 text-[14px] capitalize ${prefs.theme === t ? "bg-raised font-semibold text-ink shadow-[var(--shadow-card)]" : "text-muted"}`}
+                >
+                  {t === "system" ? "Auto" : t}
+                </button>
+              ))}
+            </div>
+          }
+        >
+          <span className="text-[16px]">Appearance</span>
         </Row>
         <Row
-          onClick={async () => {
-            await supabase().auth.signOut();
-            // A full load drops this session's in-memory store before the next person signs in.
-            // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-            window.location.assign("/login");
-          }}
+          trailing={
+            <div role="radiogroup" aria-label="Time format" className="flex rounded-lg bg-soft p-0.5">
+              {(["24h", "12h"] as const).map((f) => (
+                <button
+                  key={f}
+                  role="radio"
+                  aria-checked={prefs.timeFormat === f}
+                  onClick={() => savePrefs({ timeFormat: f }).catch((e) => setNotice(e.message))}
+                  className={`hit rounded-md px-3 py-1 text-[14px] ${prefs.timeFormat === f ? "bg-raised font-semibold text-ink shadow-[var(--shadow-card)]" : "text-muted"}`}
+                >
+                  {f === "24h" ? "18:30" : "6:30 pm"}
+                </button>
+              ))}
+            </div>
+          }
         >
-          <span className="text-[16px] text-accent">Sign out</span>
+          <span className="text-[16px]">Time</span>
+        </Row>
+        <Row
+          trailing={
+            <div role="radiogroup" aria-label="Cities on the globe" className="flex rounded-lg bg-soft p-0.5">
+              {(["dot", "flag"] as const).map((k) => (
+                <button
+                  key={k}
+                  role="radio"
+                  aria-checked={prefs.cityMarks === k}
+                  onClick={() => savePrefs({ cityMarks: k }).catch((e) => setNotice(e.message))}
+                  className={`hit rounded-md px-3 py-1 text-[14px] ${prefs.cityMarks === k ? "bg-raised font-semibold text-ink shadow-[var(--shadow-card)]" : "text-muted"}`}
+                >
+                  {k === "dot" ? "Dot" : "Flag"}
+                </button>
+              ))}
+            </div>
+          }
+        >
+          <div className="text-[16px]">Cities on the globe</div>
+          <div className="text-[13px] text-muted">A green dot, or the country&apos;s flag</div>
+        </Row>
+        <Row
+          trailing={
+            <select
+              aria-label="Home currency"
+              value={prefs.homeCurrency}
+              onChange={(e) => savePrefs({ homeCurrency: e.target.value as Trip["currency"] }).catch((err) => setNotice(err.message))}
+              className="rounded-lg bg-transparent py-1 text-right text-[16px] text-muted outline-none"
+            >
+              {(["EUR", "DKK", "GBP", "USD"] as const).map((c) => (
+                <option key={c}>{c}</option>
+              ))}
+            </select>
+          }
+        >
+          <span className="text-[16px]">Home currency</span>
+        </Row>
+        <Row onClick={() => setSheet({ kind: "home" })} trailing={prefs.home?.name ?? "Not set"} chevron>
+          <div className="text-[16px]">Home city</div>
+          <div className="text-[13px] text-muted">For furthest from home</div>
         </Row>
       </Group>
 
@@ -145,7 +190,7 @@ export function SettingsScreen() {
               key={g.client.id}
               trailing={
                 <button
-                  className="text-[15px] text-danger"
+                  className="hit px-1 text-[15px] text-danger"
                   onClick={() => run(() => supabase().auth.oauth.revokeGrant({ clientId: g.client.id }), `${g.client.name} disconnected.`)}
                 >
                   Revoke
@@ -159,88 +204,29 @@ export function SettingsScreen() {
         )}
       </Group>
 
-      <Group title="Preferences">
-        <Row
-          trailing={
-            <div role="radiogroup" aria-label="Appearance" className="flex rounded-lg bg-soft p-0.5">
-              {(["system", "light", "dark"] as const).map((t) => (
-                <button
-                  key={t}
-                  role="radio"
-                  aria-checked={prefs.theme === t}
-                  onClick={() => savePrefs({ theme: t }).catch((e) => setNotice(e.message))}
-                  className={`rounded-md px-3 py-1 text-[14px] capitalize ${prefs.theme === t ? "bg-raised font-semibold text-ink shadow-[var(--shadow-card)]" : "text-muted"}`}
-                >
-                  {t === "system" ? "Auto" : t}
-                </button>
-              ))}
-            </div>
-          }
-        >
-          <span className="text-[16px]">Appearance</span>
+      <Group title="Account">
+        <Row onClick={() => setSheet({ kind: "name" })} trailing={meMember?.name} chevron>
+          <span className="text-[16px]">Name</span>
         </Row>
-        <Row
-          trailing={
-            <div role="radiogroup" aria-label="Time format" className="flex rounded-lg bg-soft p-0.5">
-              {(["24h", "12h"] as const).map((f) => (
-                <button
-                  key={f}
-                  role="radio"
-                  aria-checked={prefs.timeFormat === f}
-                  onClick={() => savePrefs({ timeFormat: f }).catch((e) => setNotice(e.message))}
-                  className={`rounded-md px-3 py-1 text-[14px] ${prefs.timeFormat === f ? "bg-raised font-semibold text-ink shadow-[var(--shadow-card)]" : "text-muted"}`}
-                >
-                  {f === "24h" ? "18:30" : "6:30 pm"}
-                </button>
-              ))}
-            </div>
-          }
-        >
-          <span className="text-[16px]">Time</span>
+        <Row trailing={<span className="block max-w-48 truncate">{email}</span>}>
+          <span className="text-[16px]">Email</span>
         </Row>
-        <Row
-          trailing={
-            <div role="radiogroup" aria-label="Cities on the globe" className="flex rounded-lg bg-soft p-0.5">
-              {(["dot", "flag"] as const).map((k) => (
-                <button
-                  key={k}
-                  role="radio"
-                  aria-checked={prefs.cityMarks === k}
-                  onClick={() => savePrefs({ cityMarks: k }).catch((e) => setNotice(e.message))}
-                  className={`rounded-md px-3 py-1 text-[14px] ${prefs.cityMarks === k ? "bg-raised font-semibold text-ink shadow-[var(--shadow-card)]" : "text-muted"}`}
-                >
-                  {k === "dot" ? "Dot" : "Flag"}
-                </button>
-              ))}
-            </div>
-          }
-        >
-          <div className="text-[16px]">Cities on the globe</div>
-          <div className="text-[13px] text-muted">A green dot, or the country&apos;s flag</div>
-        </Row>
-        <Row
-          trailing={
-            <select
-              aria-label="Home currency"
-              value={prefs.homeCurrency}
-              onChange={(e) => savePrefs({ homeCurrency: e.target.value as Trip["currency"] }).catch((err) => setNotice(err.message))}
-              className="rounded-lg bg-transparent py-1 text-right text-[16px] text-muted outline-none"
-            >
-              {(["EUR", "DKK", "GBP", "USD"] as const).map((c) => (
-                <option key={c}>{c}</option>
-              ))}
-            </select>
-          }
-        >
-          <span className="text-[16px]">Home currency</span>
-        </Row>
-        <Row onClick={() => setSheet({ kind: "home" })} trailing={prefs.home?.name ?? "Not set"} chevron>
-          <div className="text-[16px]">Home city</div>
-          <div className="text-[13px] text-muted">For furthest from home</div>
+        <Row onClick={() => setSheet({ kind: "password" })} chevron>
+          <span className="text-[16px]">Password</span>
         </Row>
       </Group>
 
       <Group footer="Trips are shared one by one: open a trip and tap Share. Deleting your account removes the trips you own, your flights and your places; trips others shared with you stay theirs.">
+        <Row
+          onClick={async () => {
+            await supabase().auth.signOut();
+            // A full load drops this session's in-memory store before the next person signs in.
+            // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+            window.location.assign("/login");
+          }}
+        >
+          <span className="text-[16px] text-accent">Sign out</span>
+        </Row>
         <Row onClick={() => setSheet({ kind: "delete" })}>
           <span className="text-[16px] text-danger">Delete account</span>
         </Row>
