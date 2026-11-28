@@ -17,7 +17,8 @@ for (const { properties: p } of src.features) {
   const others = [...new Set([p.nameascii, p.namealt, p.namepar, p.meganame, p.ls_name].flatMap((n) => (n ? n.split("|") : [])))]
     .map((n) => n.trim().replace(/\d+$/, ""))
     .filter((n) => n.length > 1 && n !== p.name);
-  const capital = p.featurecla.startsWith("Admin-0 capital") || p.adm0cap === 1 ? 1 : 0;
+  // adm0cap only: "Admin-0 capital" also tags former and secondary seats (Johannesburg, Lagos, Kyoto).
+  const capital = p.adm0cap === 1 ? 1 : 0;
   out.push([p.name, iso, r(p.latitude), r(p.longitude), p.pop_max || 0, capital, others.join("|")]);
 }
 writeFileSync(new URL("../assets/geo/cities.json", import.meta.url), JSON.stringify(out));

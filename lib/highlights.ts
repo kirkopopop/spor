@@ -71,6 +71,23 @@ export function highlights(visited: VisitedCity[], refs: CityRef[], home?: [numb
   return out;
 }
 
+/**
+ * Where "furthest from home" measures from: the home city set in Settings, else the airport most of
+ * the flights leave from. Nothing when neither is known.
+ */
+export function homePoint(
+  home: { lat: number; lng: number } | null | undefined,
+  flights: { from: string }[],
+  airports?: Map<string, readonly [string, string, string, string, number, number]>,
+): [number, number] | undefined {
+  if (home) return [home.lat, home.lng];
+  const n = new Map<string, number>();
+  for (const f of flights) n.set(f.from, (n.get(f.from) ?? 0) + 1);
+  const top = [...n].sort((x, y) => y[1] - x[1])[0]?.[0];
+  const a = top ? airports?.get(top) : undefined;
+  return a && [a[4], a[5]];
+}
+
 /** Population for reading: 8.6 million, 237,000, 2,500. */
 export function population(n: number) {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1).replace(/\.0$/, "")} million`;

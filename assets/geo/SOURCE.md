@@ -21,5 +21,6 @@ into its distance and countries.
 Natural Earth 1:10m populated places (public domain), from
 https://github.com/nvkelso/natural-earth-vector/blob/master/geojson/ne_10m_populated_places_simple.geojson,
 slimmed by `node scripts/build-cities.mjs <ne_10m_populated_places_simple.geojson>` to
-`[name, iso, lat, lng, population, capital, other names]` (about 7,300 cities, coordinates to 0.01°).
+`[name, iso, lat, lng, population, capital, other names]` (about 7,300 cities, coordinates to 0.01°);
+capital is 1 for national capitals only (`adm0cap`), so Johannesburg or Lagos don't count.
 Population is `pop_max` (the metro area where known). Gives the travel highlights their sizes and capitals.

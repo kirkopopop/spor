@@ -38,7 +38,7 @@ Planning happens in Claude, not in the app: tur is where the plan lives. Each tr
 
 - Stack: Next.js 16 (App Router, cache components), Supabase (Postgres with RLS, Auth, OAuth 2.1 server for the connector, Realtime), Vercel. Local-first client store in IndexedDB.
 - Data per trip: days, stops (time, kind fixed/normal/optional, travel, options, booking link), bookings, budget lines, spare ideas, expenses, notes, activity log, revision.
-- Sharing lives on each trip (Share sheet: people, access, pending invites, leave). Settings cover: Claude connector (URL, status, connected apps, revoke), account (name, email, password, sign out, delete account), preferences (home currency, units, time format, default timezone, theme).
+- Sharing lives on each trip (Share sheet: people, access, pending invites, leave). Settings cover: Claude connector (URL, status, connected apps, revoke), account (name, email, password, sign out, delete account), preferences (home currency, home city, units, time format, default timezone, theme).
 - Open decisions (not built yet): invitations by link; invite emails sent by tur itself (today the owner tells the person); Memory photos (needs a private storage bucket); Places wishlist and Kit templates. Walking legs are routed by FOSSGIS's public OSRM (stop coordinates only); transit legs stay Claude's estimates.
 - English-only UI.
 

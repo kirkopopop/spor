@@ -21,7 +21,8 @@ import {
 import { addFlights, loadAirports, removeFlight, updateFlight } from "@/lib/flightsStore";
 import { byContinent, CONTINENTS } from "@/lib/continents";
 import { countryName } from "@/lib/countries";
-import { highlights, latitude, population, type CityRef, type Highlight } from "@/lib/highlights";
+import { highlights, homePoint, latitude, population, type CityRef, type Highlight } from "@/lib/highlights";
+import { usePrefs } from "@/lib/store";
 import { useTravel } from "@/lib/useTravel";
 import { field, primaryButton } from "./Forms";
 import { FlightMap } from "./map/FlightMap";
@@ -123,7 +124,8 @@ function TravelSheet({ today, travel }: { today: string; travel: Travel }) {
   const shownRange = range === ALL || years.includes(range) ? range : ALL; // a year can vanish with its last flight
   const year = shownRange === ALL ? undefined : shownRange;
   const stats = travelStats({ flights, trips, today, personName: name, beenCountries: been.countries, year });
-  const homeAt = useMemo(() => homeAirport(flights, airports), [flights, airports]);
+  const homeCity = usePrefs().home;
+  const homeAt = useMemo(() => homePoint(homeCity, flights, airports), [homeCity, flights, airports]);
   const shown = useMemo(() => [...(year ? flights.filter((f) => f.date.startsWith(year)) : flights)].sort((a, b) => b.date.localeCompare(a.date)), [flights, year]);
 
   if (editing)
@@ -175,138 +177,149 @@ function TravelSheet({ today, travel }: { today: string; travel: Travel }) {
         </div>
       )}
 
-      <div>
-        <p className="tnum flex items-baseline gap-2">
-          <span className="text-[52px] leading-none font-semibold tracking-[-0.03em]">{km(stats.km)}</span>
-          <span className="text-[20px] font-semibold text-muted">km flown</span>
-        </p>
-        {stats.km > 0 && (
-          <p className="mt-1.5 text-[15px] text-ink-2">
-            {laps < 1 ? `${Math.max(1, Math.round(laps * 100))}% of the way around the Earth` : `${laps.toFixed(1)} times around the Earth`}
-          </p>
-        )}
-      </div>
-
-      {shown.length > 0 && airports && (
-        <div className="overflow-hidden rounded-2xl shadow-[var(--shadow-card)]" key={`${person}-${shownRange}`}>
-          <FlightMap flights={shown} airports={airports} been={been.countries} />
-        </div>
-      )}
-
-      <dl className="grid grid-cols-3 divide-x divide-divider rounded-2xl bg-card py-3.5 shadow-[var(--shadow-card)]">
-        <Cell value={String(stats.countries)} label={stats.countries === 1 ? "country" : "countries"} />
-        <Cell value={String(stats.flights)} label={stats.flights === 1 ? "flight" : "flights"} />
-        <Cell value={airTime(stats)} label="in the air" />
-      </dl>
+      <p className="tnum flex items-baseline gap-2">
+        <span className="text-[52px] leading-none font-semibold tracking-[-0.03em]">{stats.countries}</span>
+        <span className="text-[20px] font-semibold text-muted">{stats.countries === 1 ? "country" : "countries"}</span>
+      </p>
 
       {stats.countries > 0 && <Continents codes={stats.countryCodes} />}
 
-      {stats.longest && (
-        <p className="tnum -mt-2 px-1 text-[14px] text-muted">
-          Longest: <span className="font-medium text-ink-2">{stats.longest.from} → {stats.longest.to}</span>, {km(stats.longest.km)} km,{" "}
-          {stats.longest.minutes == null && "~"}
-          {duration(flightMinutes(stats.longest))}
-        </p>
-      )}
-
-      {stats.airlines.length > 0 && (
-        <p className="tnum -mt-3 px-1 text-[14px] text-muted">
-          {stats.airlines.length === 1 ? "Airline" : "Airlines"}:{" "}
-          {stats.airlines.slice(0, 4).map(([a, n], i) => (
-            <span key={a}>
-              {i > 0 && ", "}
-              <span className="font-medium text-ink-2">{a}</span> {n}
-            </span>
-          ))}
-          {stats.airlines.length > 4 && `, +${stats.airlines.length - 4} more`}
-        </p>
-      )}
-
       {!year && <Highlights cities={been.cities} home={homeAt} />}
 
-      {!year && perYear.length > 1 && (
-        <section aria-label="Kilometres flown by year">
-          <h4 className="mb-1.5 px-1 text-[13px] font-medium tracking-[0.02em] text-muted uppercase">By year</h4>
-          <ul className="flex flex-col rounded-2xl bg-card py-1.5 shadow-[var(--shadow-card)]">
-            {perYear.map((y) => (
-              <li key={y.year}>
-                <button
-                  onClick={() => setRange(y.year)}
-                  aria-label={`${y.year}: ${km(y.km)} km`}
-                  className="press flex min-h-11 w-full items-center gap-3 px-4 text-left hover:bg-soft/60"
-                >
-                  <span className="tnum w-11 shrink-0 text-[15px] font-semibold">{y.year}</span>
-                  <span className="h-2 flex-1 overflow-hidden rounded-full bg-soft">
-                    <span className="block h-full rounded-full bg-accent" style={{ width: `${(y.km / maxKm) * 100}%` }} />
-                  </span>
-                  <span className="tnum w-24 shrink-0 text-right text-[14px] text-ink-2">{y.km ? `${km(y.km)} km` : "No flights"}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
+      {flights.length === 0 ? (
+        <button
+          onClick={() => setEditing("new")}
+          className="press flex min-h-14 items-center gap-3 rounded-2xl bg-card px-4 py-3 text-left shadow-[var(--shadow-card)]"
+        >
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent-ink">
+            <Mode mode="plane" size={18} />
+          </span>
+          <span className="flex-1 text-[16px] font-semibold">Add your first flight</span>
+          <Plus size={18} className="text-accent" />
+        </button>
+      ) : (
+        <section aria-label="Flights" className="flex flex-col gap-4">
+          <div className="flex items-center justify-between px-1">
+            <h4 className="text-[13px] font-medium tracking-[0.02em] text-muted uppercase">Flights</h4>
+            <button onClick={() => setEditing("new")} className="press -my-2 inline-flex min-h-11 items-center gap-1 text-[15px] font-semibold text-accent">
+              <Plus size={16} />
+              Add flight
+            </button>
+          </div>
+
+          {stats.km > 0 && (
+            <div className="px-1">
+              <p className="tnum flex items-baseline gap-2">
+                <span className="text-[34px] leading-none font-semibold tracking-[-0.03em]">{km(stats.km)}</span>
+                <span className="text-[17px] font-semibold text-muted">km flown</span>
+              </p>
+              <p className="mt-1.5 text-[15px] text-ink-2">
+                {laps < 1 ? `${Math.max(1, Math.round(laps * 100))}% of the way around the Earth` : `${laps.toFixed(1)} times around the Earth`}
+              </p>
+            </div>
+          )}
+
+          {shown.length > 0 && airports && (
+            <div className="overflow-hidden rounded-2xl shadow-[var(--shadow-card)]" key={`${person}-${shownRange}`}>
+              <FlightMap flights={shown} airports={airports} been={been.countries} />
+            </div>
+          )}
+
+          <dl className="grid grid-cols-2 divide-x divide-divider rounded-2xl bg-card py-3.5 shadow-[var(--shadow-card)]">
+            <Cell value={String(stats.flights)} label={stats.flights === 1 ? "flight" : "flights"} />
+            <Cell value={airTime(stats)} label="in the air" />
+          </dl>
+
+          {stats.longest && (
+            <p className="tnum -mt-1 px-1 text-[14px] text-muted">
+              Longest: <span className="font-medium text-ink-2">{stats.longest.from} → {stats.longest.to}</span>, {km(stats.longest.km)} km,{" "}
+              {stats.longest.minutes == null && "~"}
+              {duration(flightMinutes(stats.longest))}
+            </p>
+          )}
+
+          {stats.airlines.length > 0 && (
+            <p className="tnum -mt-3 px-1 text-[14px] text-muted">
+              {stats.airlines.length === 1 ? "Airline" : "Airlines"}:{" "}
+              {stats.airlines.slice(0, 4).map(([a, n], i) => (
+                <span key={a}>
+                  {i > 0 && ", "}
+                  <span className="font-medium text-ink-2">{a}</span> {n}
+                </span>
+              ))}
+              {stats.airlines.length > 4 && `, +${stats.airlines.length - 4} more`}
+            </p>
+          )}
+
+          {!year && perYear.length > 1 && (
+            <section aria-label="Kilometres flown by year">
+              <h4 className="mb-1.5 px-1 text-[13px] font-medium tracking-[0.02em] text-muted uppercase">By year</h4>
+              <ul className="flex flex-col rounded-2xl bg-card py-1.5 shadow-[var(--shadow-card)]">
+                {perYear.map((y) => (
+                  <li key={y.year}>
+                    <button
+                      onClick={() => setRange(y.year)}
+                      aria-label={`${y.year}: ${km(y.km)} km`}
+                      className="press flex min-h-11 w-full items-center gap-3 px-4 text-left hover:bg-soft/60"
+                    >
+                      <span className="tnum w-11 shrink-0 text-[15px] font-semibold">{y.year}</span>
+                      <span className="h-2 flex-1 overflow-hidden rounded-full bg-soft">
+                        <span className="block h-full rounded-full bg-accent" style={{ width: `${(y.km / maxKm) * 100}%` }} />
+                      </span>
+                      <span className="tnum w-24 shrink-0 text-right text-[14px] text-ink-2">{y.km ? `${km(y.km)} km` : "No flights"}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {shown.length === 0 ? (
+            <p className="rounded-2xl bg-card px-4 py-3.5 text-[15px] text-muted shadow-[var(--shadow-card)]">No flights in {year}.</p>
+          ) : (
+            <ul className="divide-y divide-divider overflow-hidden rounded-2xl bg-card shadow-[var(--shadow-card)]">
+              {shown.map((f, i) => (
+                <li key={f.id}>
+                  {(i === 0 || shown[i - 1].date.slice(0, 4) !== f.date.slice(0, 4)) && !year && (
+                    <div className="tnum bg-soft/60 px-4 py-1 text-[13px] font-semibold text-muted">{f.date.slice(0, 4)}</div>
+                  )}
+                  <button onClick={() => setEditing(f)} className="press flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-left">
+                    <Mode mode="plane" size={18} className="shrink-0 text-faint" />
+                    <span className="min-w-0 flex-1">
+                      <span className="tnum block text-[16px] font-semibold">
+                        {f.from} → {f.to}
+                      </span>
+                      <span className="block truncate text-[14px] text-muted">
+                        {dayMonth(f.date)}
+                        {f.airline && ` · ${f.airline}`}
+                        {airports && ` · ${place(airports.get(f.from))} to ${place(airports.get(f.to))}`}
+                      </span>
+                    </span>
+                    <span className="tnum shrink-0 text-right">
+                      <span className="block text-[15px]">{km(f.km)} km</span>
+                      <span className="block text-[13px] text-muted">
+                        {f.minutes == null && "~"}
+                        {duration(flightMinutes(f))}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
       )}
-
-      <section aria-label="Flights">
-        <div className="mb-1.5 flex items-center justify-between px-1">
-          <h4 className="text-[13px] font-medium tracking-[0.02em] text-muted uppercase">Flights</h4>
-          <button onClick={() => setEditing("new")} className="press inline-flex items-center gap-1 text-[15px] font-semibold text-accent">
-            <Plus size={16} />
-            Add flight
-          </button>
-        </div>
-        {shown.length === 0 ? (
-          <p className="rounded-2xl bg-card px-4 py-3.5 text-[15px] text-muted shadow-[var(--shadow-card)]">None yet.</p>
-        ) : (
-          <ul className="divide-y divide-divider overflow-hidden rounded-2xl bg-card shadow-[var(--shadow-card)]">
-            {shown.map((f, i) => (
-              <li key={f.id}>
-                {(i === 0 || shown[i - 1].date.slice(0, 4) !== f.date.slice(0, 4)) && !year && (
-                  <div className="tnum bg-soft/60 px-4 py-1 text-[13px] font-semibold text-muted">{f.date.slice(0, 4)}</div>
-                )}
-                <button onClick={() => setEditing(f)} className="press flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-left">
-                  <Mode mode="plane" size={18} className="shrink-0 text-faint" />
-                  <span className="min-w-0 flex-1">
-                    <span className="tnum block text-[16px] font-semibold">
-                      {f.from} → {f.to}
-                    </span>
-                    <span className="block truncate text-[14px] text-muted">
-                      {dayMonth(f.date)}
-                      {f.airline && ` · ${f.airline}`}
-                      {airports && ` · ${place(airports.get(f.from))} to ${place(airports.get(f.to))}`}
-                    </span>
-                  </span>
-                  <span className="tnum shrink-0 text-right">
-                    <span className="block text-[15px]">{km(f.km)} km</span>
-                    <span className="block text-[13px] text-muted">
-                      {f.minutes == null && "~"}
-                      {duration(flightMinutes(f))}
-                    </span>
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
     </div>
   );
 }
 
-/** Home for "furthest from home": the airport most of a person's flights leave from. */
-function homeAirport(flights: Flight[], airports?: Map<string, Airport>): [number, number] | undefined {
-  const n = new Map<string, number>();
-  for (const f of flights) n.set(f.from, (n.get(f.from) ?? 0) + 1);
-  const a = airports?.get([...n].sort((x, y) => y[1] - x[1])[0]?.[0] ?? "");
-  return a && [a[4], a[5]];
-}
-
 /** How many continents, and the countries on each. */
 function Continents({ codes }: { codes: string[] }) {
+  const [open, setOpen] = useState<string>();
   const groups = byContinent(codes);
   if (!groups.length) return null;
   return (
-    <section aria-label="Continents" className="-mt-2">
+    <section aria-label="Continents">
       <h4 className="mb-1.5 flex items-baseline justify-between px-1 text-[13px] font-medium tracking-[0.02em] text-muted uppercase">
         Continents
         <span className="tnum tracking-normal normal-case">
@@ -314,22 +327,32 @@ function Continents({ codes }: { codes: string[] }) {
         </span>
       </h4>
       <ul className="divide-y divide-divider rounded-2xl bg-card shadow-[var(--shadow-card)]">
-        {groups.map((g) => (
-          <li key={g.continent} className="flex min-h-12 items-center gap-3 px-4 py-2.5">
-            <span className="min-w-0 flex-1">
-              <span className="block text-[15px] font-semibold">{g.continent}</span>
-              <span className="block truncate text-[13px] text-muted">
-                {g.countries
-                  .map(countryName)
-                  .sort((a, b) => a.localeCompare(b))
-                  .join(", ")}
-              </span>
-            </span>
-            <span className="tnum shrink-0 text-[15px] text-ink-2">
-              {g.countries.length} {g.countries.length === 1 ? "country" : "countries"}
-            </span>
-          </li>
-        ))}
+        {groups.map((g) => {
+          const expanded = open === g.continent;
+          return (
+            <li key={g.continent}>
+              <button
+                onClick={() => setOpen(expanded ? undefined : g.continent)}
+                aria-expanded={expanded}
+                className="press flex min-h-12 w-full items-center gap-3 px-4 py-2.5 text-left"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[15px] font-semibold">{g.continent}</span>
+                  <span className={`block text-[13px] text-muted ${expanded ? "" : "truncate"}`}>
+                    {g.countries
+                      .map(countryName)
+                      .sort((a, b) => a.localeCompare(b))
+                      .join(", ")}
+                  </span>
+                </span>
+                <span className="tnum shrink-0 self-start pt-0.5 text-[15px] text-ink-2">
+                  {g.countries.length} {g.countries.length === 1 ? "country" : "countries"}
+                </span>
+                <Chevron size={16} className={`mt-1 shrink-0 self-start text-faint transition-transform ${expanded ? "rotate-180" : ""}`} />
+              </button>
+            </li>
+          );
+        })}
       </ul>
     </section>
   );
@@ -344,7 +367,7 @@ const HIGHLIGHT: Record<Highlight["kind"], string> = {
   biggest: "Biggest city",
   smallest: "Smallest city",
   farthest: "Furthest from home",
-  capitals: "Capitals",
+  capitals: "Capitals visited",
 };
 
 function detail(h: Exclude<Highlight, { kind: "capitals" }>) {
@@ -375,14 +398,12 @@ function Highlights({ cities, home }: { cities: { name: string; country: string;
     <section aria-label="Highlights">
       <h4 className="mb-1.5 px-1 text-[13px] font-medium tracking-[0.02em] text-muted uppercase">Highlights</h4>
       <ul className="grid grid-cols-2 gap-2.5">
-        {list.map((h) => (
-          <li key={h.kind} className="rounded-2xl bg-card px-4 py-3 shadow-[var(--shadow-card)]">
+        {list.map((h, i) => (
+          <li key={h.kind} className={`rounded-2xl bg-card px-4 py-3 shadow-[var(--shadow-card)] ${i === list.length - 1 && list.length % 2 ? "col-span-2" : ""}`}>
             <p className="text-[13px] text-muted">{HIGHLIGHT[h.kind]}</p>
             {h.kind === "capitals" ? (
               <>
-                <p className="tnum text-[17px] leading-snug font-semibold">
-                  {h.count} {h.count === 1 ? "capital" : "capitals"}
-                </p>
+                <p className="tnum text-[17px] leading-snug font-semibold">{h.count}</p>
                 <p className="line-clamp-2 text-[13px] text-ink-2">{h.names.join(", ")}</p>
               </>
             ) : (

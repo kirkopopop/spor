@@ -33,7 +33,9 @@ type State = {
   prefs: Prefs;
 };
 
-export type Prefs = { timeFormat: "24h" | "12h"; homeCurrency: Trip["currency"]; theme: ThemePref; cityMarks: "dot" | "flag" };
+/** Home, for "furthest from home" in the travel stats. */
+export type HomeCity = { name: string; country: string; lat: number; lng: number };
+export type Prefs = { timeFormat: "24h" | "12h"; homeCurrency: Trip["currency"]; theme: ThemePref; cityMarks: "dot" | "flag"; home?: HomeCity | null };
 const DEFAULT_PREFS: Prefs = { timeFormat: "24h", homeCurrency: "EUR", theme: "system", cityMarks: "dot" };
 
 export type Refused = { op: Op; message: string };

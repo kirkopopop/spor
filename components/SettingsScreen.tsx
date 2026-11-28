@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { refreshPeople, savePrefs, usePeople, usePrefs } from "@/lib/store";
+import { refreshPeople, savePrefs, usePeople, usePrefs, type HomeCity } from "@/lib/store";
+import { countryName, searchCities, type CityResult } from "@/lib/countries";
 import { hasSupabase } from "@/lib/supabase/env";
 import { supabase } from "@/lib/supabase/client";
 import { setClaudeConnected } from "@/lib/useClaudeConnected";
@@ -12,7 +13,7 @@ import { CopyIcon } from "./icons";
 import { field, primaryButton } from "./Forms";
 
 type Grant = { client: { id: string; name: string }; scopes?: string[]; granted_at?: string };
-type SheetState = { kind: "name" } | { kind: "password" } | { kind: "delete" } | { kind: "connect" };
+type SheetState = { kind: "name" } | { kind: "password" } | { kind: "delete" } | { kind: "connect" } | { kind: "home" };
 
 const CONNECTOR_PATH = "/api/mcp";
 
@@ -233,6 +234,10 @@ export function SettingsScreen() {
         >
           <span className="text-[16px]">Home currency</span>
         </Row>
+        <Row onClick={() => setSheet({ kind: "home" })} trailing={prefs.home?.name ?? "Not set"} chevron>
+          <div className="text-[16px]">Home city</div>
+          <div className="text-[13px] text-muted">For furthest from home</div>
+        </Row>
       </Group>
 
       <Group footer="Trips are shared one by one: open a trip and tap Share. Deleting your account removes the trips you own, your flights and your places; trips others shared with you stay theirs.">
@@ -254,6 +259,15 @@ export function SettingsScreen() {
           <PasswordForm
             onSave={async (password) => {
               if (await run(() => supabase().auth.updateUser({ password }), "Password saved. You can now sign in with your email and password.")) window.history.back();
+            }}
+          />
+        )}
+        {sheet?.kind === "home" && (
+          <HomeForm
+            current={prefs.home ?? undefined}
+            onSave={(home) => {
+              window.history.back();
+              savePrefs({ home }).catch((e) => setNotice(e.message));
             }}
           />
         )}
@@ -290,6 +304,61 @@ export function SettingsScreen() {
         )}
       </Sheet>
     </Screen>
+  );
+}
+
+/** Home: a city found by name, or none (then the stats guess it from where flights leave). */
+function HomeForm({ current, onSave }: { current?: HomeCity; onSave: (home: HomeCity | null) => void }) {
+  const [q, setQ] = useState("");
+  const [results, setResults] = useState<CityResult[]>([]);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (q.trim().length < 2) return;
+    const ctl = new AbortController();
+    const t = setTimeout(async () => {
+      try {
+        setResults(await searchCities(q, ctl.signal));
+        setFailed(false);
+      } catch {
+        if (!ctl.signal.aborted) setFailed(true);
+      }
+    }, 280);
+    return () => {
+      clearTimeout(t);
+      ctl.abort();
+    };
+  }, [q]);
+  const shown = q.trim().length >= 2 ? results.filter((r) => r.lat != null && r.lng != null) : [];
+
+  return (
+    <div className="flex flex-col gap-3 pr-10">
+      <h3 className="text-[22px] font-bold tracking-[-0.02em]">Home city</h3>
+      <label>
+        <span className="sr-only">City</span>
+        <input autoFocus placeholder={current?.name ?? "City"} value={q} onChange={(e) => setQ(e.target.value)} className={field} autoComplete="off" />
+      </label>
+      {failed && shown.length === 0 && <p className="px-1 text-[14px] text-muted">Search needs a connection.</p>}
+      {shown.length > 0 && (
+        <ul className="-mr-10 divide-y divide-divider overflow-hidden rounded-xl bg-card shadow-[var(--shadow-card)]" aria-label="Cities">
+          {shown.map((c) => (
+            <li key={`${c.name}-${c.country}-${c.lat}`}>
+              <button
+                onClick={() => onSave({ name: c.name, country: c.country, lat: c.lat!, lng: c.lng! })}
+                className="press flex w-full flex-col px-4 py-3 text-left"
+              >
+                <span className="truncate text-[16px]">{c.name}</span>
+                <span className="truncate text-[13px] text-muted">{[c.region, countryName(c.country)].filter(Boolean).join(", ")}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {current && !q && (
+        <button onClick={() => onSave(null)} className="h-11 text-[15px] text-danger">
+          Clear {current.name}
+        </button>
+      )}
+    </div>
   );
 }
 

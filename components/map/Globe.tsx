@@ -8,6 +8,7 @@ import type { Stage } from "@/lib/types";
 import { STAGE_LABEL } from "@/lib/tripEdit";
 import { token, useTheme } from "@/lib/theme";
 import { FLAGS, flagUrl } from "@/lib/flags";
+import { FLAG_BANDS, groupFlags } from "@/lib/flagGroups";
 import { DestinationMark } from "../Destination";
 import type { MapRoute } from "./TripMap";
 
@@ -17,6 +18,9 @@ export type GlobeBeen = { shading: Record<string, number>; people: number; citie
 export type GlobePin = { id: string; lat: number; lng: number; destination: Destination; done: boolean; stage?: Stage; name: string };
 
 const STYLE = { light: "https://tiles.openfreemap.org/styles/positron", dark: "https://tiles.openfreemap.org/styles/dark" };
+// Flag layers, one per zoom band: grouped on the whole globe, one per city close in (lib/flagGroups).
+const FLAG_LAYERS = Array.from({ length: FLAG_BANDS + 1 }, (_, b) => `been-flags-${b}`);
+const BEEN_LAYERS = ["been-fill", "been-line", "been-cities", ...FLAG_LAYERS];
 const SPIN = 2.4; // degrees of longitude per second while idle: a slow turn, west to east like the Earth
 
 /** The zoom at which the whole globe fills this share of the card's shorter side. */
@@ -192,7 +196,7 @@ export function Globe({
     if (!gen || readyGen !== gen || !m) return;
     const show = been ? "visible" : "none";
     if (!been) {
-      for (const id of ["been-fill", "been-line", "been-cities", "been-flags"]) if (m.getLayer(id)) m.setLayoutProperty(id, "visibility", "none");
+      for (const id of BEEN_LAYERS) if (m.getLayer(id)) m.setLayoutProperty(id, "visibility", "none");
       return;
     }
     let alive = true;
@@ -213,17 +217,35 @@ export function Globe({
             paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 1, 2.5, 5, 4.5], "circle-color": token("ok"), "circle-stroke-color": token("card"), "circle-stroke-width": 1.5 },
           });
           // Flags: 72px images at pixel ratio 3, so 24px wide; smaller with the whole globe in view.
-          m.addLayer({
-            id: "been-flags",
-            type: "symbol",
-            source: "been-cities",
-            filter: ["==", ["get", "flag"], true],
-            layout: {
-              "icon-image": ["concat", "flag-", ["get", "country"]],
-              "icon-size": ["interpolate", ["linear"], ["zoom"], 1, 0.7, 5, 1],
-              "icon-allow-overlap": true,
-              "icon-ignore-placement": true,
-            },
+          // Each band shows its own grouping, with how many cities share a flag beside it.
+          m.addSource("been-flags", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+          const font = m.getStyle().layers.find((l) => l.type === "symbol" && l.layout?.["text-font"]);
+          const textFont = font?.type === "symbol" ? font.layout?.["text-font"] : undefined;
+          FLAG_LAYERS.forEach((id, b) => {
+            m.addLayer({
+              id,
+              type: "symbol",
+              source: "been-flags",
+              filter: ["==", ["get", "band"], b],
+              ...(b > 0 && { minzoom: b }),
+              ...(b < FLAG_BANDS && { maxzoom: b + 1 }),
+              layout: {
+                "icon-image": ["concat", "flag-", ["get", "country"]],
+                "icon-size": ["interpolate", ["linear"], ["zoom"], 1, 0.7, 5, 1],
+                "icon-allow-overlap": true,
+                "icon-ignore-placement": true,
+                ...(textFont && {
+                  "text-field": ["case", [">", ["get", "count"], 1], ["to-string", ["get", "count"]], ""],
+                  "text-font": textFont,
+                  "text-size": 11,
+                  "text-anchor": "left",
+                  "text-offset": [0.85, 0.55],
+                  "text-allow-overlap": true,
+                  "text-ignore-placement": true,
+                }),
+              },
+              paint: { "text-color": token("ink"), "text-halo-color": token("card"), "text-halo-width": 1.5 },
+            });
           });
           m.on("click", "been-fill", (e) => {
             const p = e.features?.[0]?.properties as { iso?: string; name?: string } | undefined;
@@ -275,7 +297,15 @@ export function Globe({
         })),
       });
       m.setFilter("been-cities", ["!=", ["get", "flag"], true]);
-      for (const id of ["been-fill", "been-line", "been-cities", "been-flags"]) m.setLayoutProperty(id, "visibility", show);
+      m.getSource<GeoJSONSource>("been-flags")?.setData({
+        type: "FeatureCollection",
+        features: groupFlags(been.cities.filter((c) => flagged.has(c.country))).map((g) => ({
+          type: "Feature",
+          properties: { country: g.country, count: g.count, band: g.band },
+          geometry: { type: "Point", coordinates: [g.lng, g.lat] },
+        })),
+      });
+      for (const id of BEEN_LAYERS) m.setLayoutProperty(id, "visibility", show);
     })();
     return () => {
       alive = false;

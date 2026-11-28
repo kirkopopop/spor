@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { byContinent, continentOf } from "./continents";
-import { highlights, latitude, population, type CityRef } from "./highlights";
+import { highlights, homePoint, latitude, population, type CityRef } from "./highlights";
 
 const refs: CityRef[] = [
   ["København", "DK", 55.68, 12.56, 1085000, 1, "Kobenhavn|Copenhagen"],
@@ -81,5 +81,25 @@ describe("continents", () => {
       { continent: "Asia", countries: ["JP"] },
       { continent: "South America", countries: ["BR"] },
     ]);
+  });
+});
+
+describe("homePoint", () => {
+  const list: [string, string, string, string, number, number][] = [
+    ["CPH", "Copenhagen Kastrup", "Copenhagen", "DK", 55.62, 12.65],
+    ["LHR", "Heathrow", "London", "GB", 51.47, -0.45],
+  ];
+  const airports = new Map(list.map((x) => [x[0], x]));
+  const flights = [{ from: "CPH" }, { from: "LHR" }, { from: "CPH" }];
+
+  it("uses the home city when one is set", () => {
+    expect(homePoint({ lat: 56.16, lng: 10.21 }, flights, airports)).toEqual([56.16, 10.21]);
+  });
+  it("falls back to the airport most flights leave from", () => {
+    expect(homePoint(null, flights, airports)).toEqual([55.62, 12.65]);
+  });
+  it("knows nothing without a home city or flights", () => {
+    expect(homePoint(undefined, [], airports)).toBeUndefined();
+    expect(homePoint(undefined, flights)).toBeUndefined();
   });
 });
