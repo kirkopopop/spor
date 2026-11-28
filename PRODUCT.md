@@ -31,7 +31,7 @@ Planning happens in Claude, not in the app: tur is where the plan lives. Each tr
 - A trip moves through stages: Idea → Planning → Live → Memory. Memory is a recap tab on past trips (places reached, km on foot, spend, places not reached, the notes as a journal, the route as it happened); photos are not built yet.
 - Planning: day timeline with stops, travel between stops with leave-by times, "Pick one" options, bookings checklist, budget, rain plan per day, spare-time ideas per city, notes.
 - Live: Now/Next, tick stops, expenses split among the people on the trip, notes; offline with an edit queue that syncs.
-- Hand edits in the app are light: pick an option, move a time, tick, add/edit/delete a stop, notes, expenses. Larger planning goes through Claude ("Ask Claude" links open claude.ai with the trip and day prefilled).
+- Hand edits in the app are light: pick an option, move a time, tick, add/edit/delete a stop (with its place), bookings (add, tick, edit), notes, expenses. An edit the server refuses stays on screen with a "Couldn't save" toast and Retry. Larger planning goes through Claude ("Ask Claude" links open claude.ai with the trip and day prefilled).
 - Accounts: open sign-up with Google, email + password, or a magic link. A trip belongs to whoever created it; the owner shares it by email (can edit / can view). An email without an account gets the trip once it signs up and confirms that address. Flights can be logged for someone on a trip you can edit.
 
 ## Capabilities and Constraints

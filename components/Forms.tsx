@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import type { Day, Stop, Trip } from "@/lib/types";
-import { addExpense, addNote, deleteStop, saveStop, useCanEdit, usePeople, useTrip } from "@/lib/store";
+import type { Booking, Day, Stop, Trip } from "@/lib/types";
+import { addExpense, addNote, deleteBooking, deleteStop, saveBooking, saveStop, useCanEdit, usePeople, useTrip } from "@/lib/store";
 import { dayMonth } from "@/lib/format";
 import { tripPlace } from "@/lib/destination";
 import { searchPlaces, type PlaceResult } from "@/lib/countries";
@@ -276,6 +276,55 @@ export function NoteForm({ tripId, stopId, dayId, onDone, compact }: {
           className="w-full rounded-xl border border-line bg-card px-4 py-3 text-[16px] outline-none focus:border-accent" />
       </label>
       {body.trim() && <button type="submit" className={primaryButton}>Add note</button>}
+    </form>
+  );
+}
+
+/** A booking by hand: what, a line of detail, a rough cost, and whether it's booked yet. */
+export function BookingForm({ trip, booking, onDone }: { trip: Trip; booking?: Booking; onDone: () => void }) {
+  const canEdit = useCanEdit(trip);
+  const [title, setTitle] = useState(booking?.title ?? "");
+  const [note, setNote] = useState(booking?.note ?? "");
+  const [cost, setCost] = useState(booking?.estCost != null ? String(booking.estCost) : "");
+  const [status, setStatus] = useState<Booking["status"]>(booking?.status ?? "to_book");
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const estCost = cost.trim() ? Number(cost.replace(",", ".")) : undefined;
+  const valid = title.trim().length > 0 && (estCost === undefined || (estCost >= 0 && estCost < 1_000_000));
+
+  function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (!valid) return;
+    saveBooking(trip.id, { id: booking?.id ?? crypto.randomUUID(), title: title.trim(), note: note.trim() || undefined, status, estCost });
+    onDone();
+  }
+
+  if (!canEdit) return <ViewOnly />;
+  return (
+    <form onSubmit={save} className="flex flex-col gap-3 pr-10">
+      <h3 className="text-xl font-bold tracking-[-0.02em]">{booking ? "Edit booking" : "New booking"}</h3>
+      <label>
+        <span className="sr-only">What</span>
+        <input autoFocus={!booking} required placeholder="What to book" value={title} onChange={(e) => setTitle(e.target.value)} className={field} maxLength={200} />
+      </label>
+      <label>
+        <span className="sr-only">Note</span>
+        <input placeholder="Note" value={note} onChange={(e) => setNote(e.target.value)} className={field} maxLength={300} />
+      </label>
+      <label>
+        <span className="sr-only">Rough cost in {trip.currency}</span>
+        <input inputMode="decimal" placeholder={`Rough cost, ${trip.currency}`} value={cost} onChange={(e) => setCost(e.target.value)} className={field} />
+      </label>
+      <Segmented label="Status" value={status} onChange={setStatus} options={[{ value: "to_book", label: "To book" }, { value: "booked", label: "Booked" }]} />
+      <button type="submit" disabled={!valid} className={primaryButton}>{booking ? "Save" : "Add"}</button>
+      {booking &&
+        (confirmDelete ? (
+          <button type="button" onClick={() => { deleteBooking(trip.id, booking.id); onDone(); }}
+            className="press h-12 rounded-xl bg-danger text-[15px] font-semibold text-on-fill">
+            Delete {booking.title}?
+          </button>
+        ) : (
+          <button type="button" onClick={() => setConfirmDelete(true)} className="h-11 text-[15px] text-danger">Delete</button>
+        ))}
     </form>
   );
 }

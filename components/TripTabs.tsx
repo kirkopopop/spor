@@ -3,12 +3,12 @@
 import { useState } from "react";
 import { money, plannedTotal } from "@/lib/format";
 import { settle, spentByCategory } from "@/lib/money";
-import { deleteExpense, deleteNote, useCanEdit, usePeople } from "@/lib/store";
+import { deleteExpense, deleteNote, saveBooking, useCanEdit, usePeople } from "@/lib/store";
 import type { Booking, Note, Trip } from "@/lib/types";
-import { Back, Check } from "./icons";
+import { Back, ChatIcon, Check } from "./icons";
 import { Fold } from "./Fold";
 import { Sheet } from "./Sheet";
-import { ExpenseForm, NoteForm } from "./Forms";
+import { BookingForm, ExpenseForm, NoteForm } from "./Forms";
 
 function TabHeader({ trip, onBack }: { trip: Trip; onBack: () => void }) {
   return (
@@ -25,13 +25,40 @@ function TabHeader({ trip, onBack }: { trip: Trip; onBack: () => void }) {
   );
 }
 
+const tripWords = (trip: Trip) => `${trip.name}${trip.startDate ? ` (${trip.startDate} to ${trip.endDate})` : ""}`;
+
+/** Each tab's own add action, and Claude for the rest, asked about this tab. */
+function TabActions({ add, onAdd, ask }: { add: string; onAdd?: () => void; ask: string }) {
+  return (
+    <div className="flex gap-2">
+      {onAdd && (
+        <button onClick={onAdd} className="press h-12 flex-1 rounded-xl bg-accent text-[16px] font-semibold text-on-fill">
+          {add}
+        </button>
+      )}
+      <a
+        href={`https://claude.ai/new?q=${encodeURIComponent(ask)}`}
+        target="_blank"
+        rel="noreferrer"
+        className={`press flex h-12 items-center justify-center gap-2 rounded-xl bg-soft px-4 text-[15px] font-medium text-ink-2 ${onAdd ? "" : "flex-1"}`}
+      >
+        <ChatIcon size={17} />
+        Ask Claude
+      </a>
+    </div>
+  );
+}
+
 const Empty = ({ children }: { children: string }) => (
   <div className="rounded-2xl bg-bg px-3.5 py-4 text-sm text-muted">{children}</div>
 );
 
 export function BookTab({ trip, onBack }: { trip: Trip; onBack?: () => void }) {
+  const canEdit = useCanEdit(trip);
+  const [form, setForm] = useState<{ booking?: Booking }>();
   const toBook = trip.bookings.filter((b) => b.status === "to_book");
   const booked = trip.bookings.filter((b) => b.status === "booked");
+  const onOpen = canEdit ? (b: Booking) => setForm({ booking: b }) : undefined;
   return (
     <>
       {onBack && <TabHeader trip={trip} onBack={onBack} />}
@@ -44,38 +71,72 @@ export function BookTab({ trip, onBack }: { trip: Trip; onBack?: () => void }) {
           {toBook.length === 0 ? (
             <Empty>{trip.bookings.length === 0 ? "None yet." : "All booked."}</Empty>
           ) : (
-            <BookingList bookings={toBook} trip={trip} />
+            <BookingList bookings={toBook} trip={trip} onOpen={onOpen} />
           )}
           {booked.length > 0 && (
             <Fold label={`${booked.length} booked`}>
-              <BookingList bookings={booked} trip={trip} />
+              <BookingList bookings={booked} trip={trip} onOpen={onOpen} />
             </Fold>
           )}
         </section>
+        <TabActions
+          add="Add booking"
+          onAdd={canEdit ? () => setForm({}) : undefined}
+          ask={`In tur, look at what is left to book for ${tripWords(trip)}. `}
+        />
       </main>
+      <Sheet open={!!form} onClose={() => setForm(undefined)} label={form?.booking ? "Edit booking" : "New booking"}>
+        {form && <BookingForm key={form.booking?.id ?? "new"} trip={trip} booking={form.booking} onDone={() => window.history.back()} />}
+      </Sheet>
     </>
   );
 }
 
-function BookingList({ bookings, trip }: { bookings: Booking[]; trip: Trip }) {
+function BookingList({ bookings, trip, onOpen }: { bookings: Booking[]; trip: Trip; onOpen?: (b: Booking) => void }) {
   return (
-    <ul className="divide-y divide-divider rounded-2xl bg-bg px-3.5">
-      {bookings.map((b) => (
-        <li key={b.id} className="flex items-center gap-3 py-3">
-          {b.status === "booked" ? (
-            <span className="flex size-[22px] shrink-0 items-center justify-center rounded-md bg-ok text-on-fill">
+    <ul className="divide-y divide-divider rounded-2xl bg-bg pr-3.5 pl-1">
+      {bookings.map((b) => {
+        const box =
+          b.status === "booked" ? (
+            <span className="flex size-[22px] items-center justify-center rounded-md bg-ok text-on-fill">
               <Check size={14} />
             </span>
           ) : (
-            <span className="size-[22px] shrink-0 rounded-md border-[1.5px] border-faint" />
-          )}
-          <div className="min-w-0 flex-1">
-            <div className="text-[15px]">{b.title}</div>
-            {b.note && <div className="truncate text-xs text-muted">{b.note}</div>}
-          </div>
-          {b.estCost != null && <span className="text-[13px] text-muted">~{money(b.estCost, trip.currency)}</span>}
-        </li>
-      ))}
+            <span className="block size-[22px] rounded-md border-[1.5px] border-faint" />
+          );
+        const body = (
+          <>
+            <div className="min-w-0 flex-1">
+              <div className="text-[15px]">{b.title}</div>
+              {b.note && <div className="truncate text-xs text-muted">{b.note}</div>}
+            </div>
+            {b.estCost != null && <span className="text-[13px] text-muted">~{money(b.estCost, trip.currency)}</span>}
+          </>
+        );
+        return (
+          <li key={b.id} className="flex items-center gap-1">
+            {onOpen ? (
+              <button
+                onClick={() => saveBooking(trip.id, { id: b.id, title: b.title, note: b.note, estCost: b.estCost, status: b.status === "booked" ? "to_book" : "booked" })}
+                aria-label={b.status === "booked" ? `Mark ${b.title} as to book` : `Mark ${b.title} as booked`}
+                aria-pressed={b.status === "booked"}
+                className="press flex size-11 shrink-0 items-center justify-center"
+              >
+                {box}
+              </button>
+            ) : (
+              <span className="flex size-11 shrink-0 items-center justify-center">{box}</span>
+            )}
+            {onOpen ? (
+              <button onClick={() => onOpen(b)} className="press flex min-w-0 flex-1 items-center gap-3 py-3 text-left">
+                {body}
+              </button>
+            ) : (
+              <div className="flex min-w-0 flex-1 items-center gap-3 py-3">{body}</div>
+            )}
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -143,11 +204,7 @@ export function MoneyTab({ trip, onBack }: { trip: Trip; onBack?: () => void }) 
           )}
         </section>
 
-        {canEdit && (
-          <button onClick={() => setAdding(true)} className="press h-12 rounded-xl bg-accent text-[16px] font-semibold text-on-fill">
-            Add expense
-          </button>
-        )}
+        <TabActions add="Add expense" onAdd={canEdit ? () => setAdding(true) : undefined} ask={`In tur, look at the budget and spending for ${tripWords(trip)}. `} />
 
         {expenses.length > 0 && (
           <Fold label={`${expenses.length} expenses`}>
@@ -207,20 +264,27 @@ export function NoteItem({ note, trip, showWhere = true }: { note: Note; trip: T
 
 export function NotesTab({ trip, onBack }: { trip: Trip; onBack?: () => void }) {
   const notes = trip.notes ?? [];
+  const canEdit = useCanEdit(trip);
+  const [adding, setAdding] = useState(false);
   return (
     <>
       {onBack && <TabHeader trip={trip} onBack={onBack} />}
       <main className="flex flex-col gap-4 px-5 pt-1 pb-8">
-        
-        <NoteForm tripId={trip.id} />
         {notes.length === 0 ? (
-          <p className="text-sm text-muted">None yet.</p>
+          <Empty>None yet.</Empty>
         ) : (
           <ul className="divide-y divide-divider rounded-2xl bg-bg px-3.5">
             {notes.map((n) => <NoteItem key={n.id} note={n} trip={trip} />)}
           </ul>
         )}
+        <TabActions add="Add note" onAdd={canEdit ? () => setAdding(true) : undefined} ask={`In tur, read the notes on ${tripWords(trip)} and `} />
       </main>
+      <Sheet open={adding} onClose={() => setAdding(false)} label="Note">
+        <div className="flex flex-col gap-3 pr-10">
+          <h3 className="text-[22px] font-bold tracking-[-0.02em]">Note</h3>
+          <NoteForm tripId={trip.id} onDone={() => window.history.back()} />
+        </div>
+      </Sheet>
     </>
   );
 }

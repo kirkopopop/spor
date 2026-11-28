@@ -14,6 +14,7 @@ import { DestinationMark, DestinationPhoto, LandmarkIcon, TripTile } from "./Des
 import { destinationOf } from "@/lib/destination";
 import { ChatIcon } from "./icons";
 import { TravelCard } from "./TravelStats";
+import { useClaudeConnected } from "@/lib/useClaudeConnected";
 
 /** Overview: every trip at a glance, the next one first. */
 export function HomeScreen() {
@@ -128,15 +129,7 @@ function NextTrip({ trip, live, myName }: { trip: Trip; live: boolean; myName?: 
       )}
       <div className="flex flex-wrap gap-2 border-t border-divider px-5 py-3.5">
         {empty ? (
-          <a
-            href={`https://claude.ai/new?q=${encodeURIComponent(`Let's plan ${trip.name} in tur (${trip.startDate} to ${trip.endDate}, ${trip.people.join(", ")}).`)}`}
-            target="_blank"
-            rel="noreferrer"
-            className="press inline-flex items-center gap-2 rounded-full bg-accent px-4 py-2 text-[15px] font-semibold text-on-fill"
-          >
-            <ChatIcon size={17} />
-            Plan with Claude
-          </a>
+          <PlanWithClaude ask={`Let's plan ${trip.name} in tur (${trip.startDate} to ${trip.endDate}, ${trip.people.join(", ")}).`} />
         ) : (
           tripCardChips(trip, live ? "live" : "planning", todayIn(trip.timezone)).map((c) => (
             <Chip key={c.text} tone={c.tone}>
@@ -157,17 +150,34 @@ function EmptyNext() {
       </div>
       <div className="p-5">
         <h2 className="text-[20px] font-bold tracking-[-0.02em]">No trip coming up</h2>
-        <a
-          href={`https://claude.ai/new?q=${encodeURIComponent("Let's plan a new trip in tur.")}`}
-          target="_blank"
-          rel="noreferrer"
-          className="press mt-3 inline-flex items-center gap-2 rounded-full bg-accent px-4 py-2 text-[15px] font-semibold text-on-fill"
-        >
-          <ChatIcon size={17} />
-          Plan with Claude
-        </a>
+        <div className="mt-3">
+          <PlanWithClaude ask="Let's plan a new trip in tur." />
+        </div>
       </div>
     </section>
+  );
+}
+
+/**
+ * Opens Claude with the trip asked about. Until Claude is connected to tur it can't see the
+ * trip, so the same button first leads to Settings → How to connect.
+ */
+function PlanWithClaude({ ask }: { ask: string }) {
+  const connected = useClaudeConnected();
+  const cls = "press inline-flex items-center gap-2 rounded-full bg-accent px-4 py-2 text-[15px] font-semibold text-on-fill";
+  if (connected === false) {
+    return (
+      <Link href="/settings?sheet=connect" className={cls}>
+        <ChatIcon size={17} />
+        Connect Claude
+      </Link>
+    );
+  }
+  return (
+    <a href={`https://claude.ai/new?q=${encodeURIComponent(ask)}`} target="_blank" rel="noreferrer" className={cls}>
+      <ChatIcon size={17} />
+      Plan with Claude
+    </a>
   );
 }
 

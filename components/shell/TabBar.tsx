@@ -1,5 +1,6 @@
 "use client";
 
+import { EditToast } from "../EditToast";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { OverviewIcon, SettingsIcon, TripsIcon } from "../icons";
@@ -59,6 +60,7 @@ export function Screen({ title, action, aside, children }: { title: string; acti
       )}
       <main className="flex flex-1 flex-col gap-7 px-4 pb-32 [animation:rise_320ms_cubic-bezier(.2,.8,.2,1)]">{children}</main>
       <TabBar split={split} />
+      <EditToast overTabBar />
     </div>
   );
 }

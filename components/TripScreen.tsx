@@ -23,6 +23,7 @@ import { Sheet } from "./Sheet";
 import { StopForm } from "./Forms";
 import { Back, MoreIcon, PeopleIcon } from "./icons";
 import { TripEditForm, TripMenu } from "./TripMenu";
+import { EditToast } from "./EditToast";
 import { ShareSheet } from "./ShareSheet";
 import { DestinationMark } from "./Destination";
 import { destinationOf, tripPlace } from "@/lib/destination";
@@ -270,6 +271,8 @@ export function TripScreen() {
           </div>
         </aside>
       )}
+
+      <EditToast />
 
       <Sheet open={!!modal} onClose={() => setModal(undefined)} label={modal ? MODAL_LABEL[modal.kind] : "Stop"}>
         {modal?.kind === "share" && <ShareSheet trip={trip} />}

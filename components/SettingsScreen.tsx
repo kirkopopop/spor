@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { refreshPeople, savePrefs, usePeople, usePrefs } from "@/lib/store";
 import { hasSupabase } from "@/lib/supabase/env";
 import { supabase } from "@/lib/supabase/client";
+import { setClaudeConnected } from "@/lib/useClaudeConnected";
 import type { Trip } from "@/lib/types";
 import { Group, Row, Screen } from "./shell/TabBar";
 import { Sheet } from "./Sheet";
@@ -34,13 +35,24 @@ export function SettingsScreen() {
   const load = useCallback(async () => {
     if (!hasSupabase) return setGrants([]);
     const gr = await supabase().auth.oauth.listGrants();
-    setGrants(gr.error ? [] : ((gr.data as unknown as Grant[]) ?? []));
+    const list = gr.error ? [] : ((gr.data as unknown as Grant[]) ?? []);
+    setGrants(list);
+    if (!gr.error) setClaudeConnected(list.length > 0);
   }, []);
   useEffect(() => {
     // Loading server state into the screen once it mounts.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
   }, [load]);
+  // Overview's "Connect Claude" lands here with How to connect open.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("sheet") !== "connect") return;
+    url.searchParams.delete("sheet");
+    window.history.replaceState(window.history.state, "", url);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setSheet({ kind: "connect" });
+  }, []);
 
   async function run(fn: () => PromiseLike<{ error: { message: string } | null }>, done?: string) {
     const { error } = await fn();

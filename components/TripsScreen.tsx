@@ -37,13 +37,13 @@ export function TripsScreen() {
       {g.ideas.length > 0 && <TripGroup title="Ideas" trips={g.ideas} />}
       {g.past.length > 0 && <TripGroup title="Past" trips={g.past} />}
       <Sheet open={adding} onClose={() => setAdding(false)} label="New trip">
-        <NewTripForm onDone={() => window.history.back()} />
+        <NewTripForm onCreated={() => setAdding(false)} />
       </Sheet>
     </Screen>
   );
 }
 
-function NewTripForm({ onDone }: { onDone: () => void }) {
+function NewTripForm({ onCreated }: { onCreated: () => void }) {
   const prefs = usePrefs();
   const router = useRouter();
   const [name, setName] = useState("");
@@ -62,8 +62,10 @@ function NewTripForm({ onDone }: { onDone: () => void }) {
     setError(undefined);
     try {
       const id = await createTrip({ name: name.trim(), startDate: start || undefined, endDate: end || undefined, currency });
-      onDone();
-      router.push(`/trips/${id}`);
+      // Straight into the new trip's plan. Replacing the sheet's history entry (rather than
+      // closing it with Back first, which lands after the push) keeps Back going to Trips.
+      onCreated();
+      router.replace(`/trips/${id}?tab=plan`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't create the trip. Check your connection and try again.");
       setBusy(false);

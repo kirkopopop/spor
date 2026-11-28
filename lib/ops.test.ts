@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyOps, opToRpc, type Op, type StopPatch } from "./ops";
+import { applyOps, opLabel, opToRpc, type Op, type StopPatch } from "./ops";
 import type { Trip } from "./types";
 
 const trip: Trip = {
@@ -162,5 +162,32 @@ describe("opToRpc", () => {
     });
     const p = op({ stopId: "a", patch: { doneAt: "2026-12-21T10:00:00Z" } });
     expect(opToRpc(p)).toMatchObject({ p_kind: "stop.patch", p_target: "a", p_payload: { doneAt: "2026-12-21T10:00:00Z" } });
+  });
+});
+
+describe("bookings and labels", () => {
+  const withBooking = { ...trip, bookings: [{ id: "bk", title: "Hotel", status: "to_book" as const }], days: trip.days.map((d) => ({ ...d, stops: d.stops.map((s) => (s.id === "a" ? { ...s, bookingId: "bk" } : s)) })) };
+  const at = (o: object) => ({ id: crypto.randomUUID(), tripId: "t", at: 1, ...o }) as Op;
+
+  it("adds, ticks and removes a booking", () => {
+    const added = applyOps(trip, [at({ kind: "booking.upsert", booking: { id: "n", title: "Museum tickets", status: "to_book", estCost: 40 } })]);
+    expect(added.bookings).toEqual([{ id: "n", title: "Museum tickets", status: "to_book", estCost: 40 }]);
+    const ticked = applyOps(withBooking, [at({ kind: "booking.upsert", booking: { id: "bk", title: "Hotel", status: "booked" } })]);
+    expect(ticked.bookings[0].status).toBe("booked");
+    const gone = applyOps(withBooking, [at({ kind: "booking.delete", bookingId: "bk" })]);
+    expect(gone.bookings).toEqual([]);
+    expect(gone.days[0].stops.find((s) => s.id === "a")?.bookingId).toBeUndefined();
+  });
+
+  it("sends a booking as its fields", () => {
+    const o = at({ kind: "booking.upsert", booking: { id: "bk", title: "Hotel", status: "booked", note: "2 nights" } });
+    expect(opToRpc(o)).toMatchObject({ p_kind: "booking.upsert", p_target: "bk", p_payload: { title: "Hotel", status: "booked", note: "2 nights" } });
+  });
+
+  it("names what a refused edit was about", () => {
+    expect(opLabel(at({ kind: "stop.upsert", stop: { id: "x", dayId: "d", time: "10:00", name: "Test museum", kind: "normal" } }))).toEqual({ verb: "save", what: "Test museum" });
+    expect(opLabel(at({ kind: "stop.patch", stopId: "b", patch: { time: "12:15" } }), trip)).toEqual({ verb: "save", what: "B" });
+    expect(opLabel(at({ kind: "booking.delete", bookingId: "bk" }), withBooking)).toEqual({ verb: "delete", what: "Hotel" });
+    expect(opLabel(at({ kind: "note.add", note: { id: "n", body: "x", createdAt: "" } }))).toEqual({ verb: "save", what: "your note" });
   });
 });

@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import { createStore, get, set } from "idb-keyval";
-import { applyOps, opToRpc, type Op, type StopDraft, type StopPatch } from "./ops";
+import { applyOps, opToRpc, type BookingDraft, type Op, type StopDraft, type StopPatch } from "./ops";
 import { rowsToTrip, TRIP_SELECT, type TripRow } from "./db";
 import { setClockFormat } from "./format";
 import { applyTheme, readThemePref, type ThemePref } from "./theme";
@@ -26,6 +26,7 @@ type State = {
   syncedAt?: number; // last successful refresh from the server
   snapshots: Trip[];
   outbox: Op[]; // edits not yet confirmed by the server
+  refused: Refused[]; // edits the server said no to: shown until retried or dismissed, so nothing is lost silently
   members: Member[]; // you and everyone you share a trip with: names on notes, flights and expenses
   me?: string; // signed-in user id
   email?: string;
@@ -35,7 +36,9 @@ type State = {
 export type Prefs = { timeFormat: "24h" | "12h"; homeCurrency: Trip["currency"]; theme: ThemePref; cityMarks: "dot" | "flag" };
 const DEFAULT_PREFS: Prefs = { timeFormat: "24h", homeCurrency: "EUR", theme: "system", cityMarks: "dot" };
 
-const EMPTY: State = { loaded: false, online: true, snapshots: [], outbox: [], members: [], prefs: DEFAULT_PREFS };
+export type Refused = { op: Op; message: string };
+
+const EMPTY: State = { loaded: false, online: true, snapshots: [], outbox: [], refused: [], members: [], prefs: DEFAULT_PREFS };
 let state: State = EMPTY;
 const listeners = new Set<() => void>();
 // On-device store keys keep the app's original name (spor) so a rename never wipes the phones' cache.
@@ -59,19 +62,21 @@ async function fetchSnapshots(): Promise<Trip[]> {
 
 /**
  * Sends queued edits in order and returns the ids that are finished with: applied,
- * or refused by the server (a refusal won't change on retry, so it mustn't block the
- * queue). Stops at the first network failure; the rest go next time.
+ * or refused by the server (a refusal won't change on retry by itself, so it mustn't block
+ * the queue; it moves to `refused`, where the person sees it and can retry).
+ * Stops at the first network failure; the rest go next time.
  */
-async function pushOps(ops: Op[]): Promise<string[]> {
-  if (!hasSupabase) return []; // seed mode: edits stay queued and applied on this phone
+async function pushOps(ops: Op[]): Promise<{ done: string[]; refused: Refused[] }> {
+  if (!hasSupabase) return { done: [], refused: [] }; // seed mode: edits stay queued and applied on this phone
   const done: string[] = [];
+  const refused: Refused[] = [];
   for (const op of ops) {
     const { error } = await supabase().rpc("apply_op", opToRpc(op));
     if (error && !error.code) break; // no answer from the server: offline or flaky
-    if (error) console.warn("tur: edit refused and dropped", op, error.message);
+    if (error) refused.push({ op, message: error.message });
     done.push(op.id);
   }
-  return done;
+  return { done, refused };
 }
 
 async function fetchMembers(): Promise<Member[]> {
@@ -108,6 +113,7 @@ async function persist() {
       set(key("snapshots"), state.snapshots, idb),
       set(key("outbox"), state.outbox, idb),
       set(key("members"), state.members, idb),
+      set(key("refused"), state.refused, idb),
     ]);
   } catch {
     // Private mode or storage full: the session still works from memory.
@@ -117,9 +123,17 @@ async function persist() {
 export async function sync() {
   if (typeof navigator !== "undefined" && !navigator.onLine) return setState({ online: false });
   try {
-    const acked = new Set(await pushOps(state.outbox));
+    const pushed = await pushOps(state.outbox);
+    const acked = new Set(pushed.done);
     const [snapshots, members] = await Promise.all([fetchSnapshots(), fetchMembers()]);
-    setState({ snapshots, members, outbox: state.outbox.filter((o) => !acked.has(o.id)), online: true, syncedAt: Date.now() });
+    setState({
+      snapshots,
+      members,
+      outbox: state.outbox.filter((o) => !acked.has(o.id)),
+      refused: [...state.refused, ...pushed.refused],
+      online: true,
+      syncedAt: Date.now(),
+    });
     await persist();
   } catch {
     setState({ online: false });
@@ -148,12 +162,13 @@ function start() {
         }
       }
       if (idb) {
-        const [snapshots, outbox, members] = await Promise.all([
+        const [snapshots, outbox, members, refused] = await Promise.all([
           get<Trip[]>(key("snapshots"), idb),
           get<Op[]>(key("outbox"), idb),
           get<Member[]>(key("members"), idb),
+          get<Refused[]>(key("refused"), idb),
         ]);
-        setState({ snapshots: snapshots ?? [], outbox: outbox ?? [], members: members ?? [] });
+        setState({ snapshots: snapshots ?? [], outbox: outbox ?? [], members: members ?? [], refused: refused ?? [] });
       }
     } catch {
       // Unreadable storage: fall through to the network.
@@ -176,11 +191,13 @@ function subscribe(l: () => void) {
 
 const useStore = () => useSyncExternalStore(subscribe, () => state, () => EMPTY);
 
-// Derived trips are memoised per (snapshots, outbox) pair so React sees stable objects.
-let derivedFor: { snapshots: Trip[]; outbox: Op[]; trips: Trip[] } | undefined;
+// Derived trips are memoised per (snapshots, outbox, refused) so React sees stable objects.
+// A refused edit stays on screen as a draft until it is retried or dismissed.
+let derivedFor: { snapshots: Trip[]; outbox: Op[]; refused: Refused[]; trips: Trip[] } | undefined;
 function derive(s: State): Trip[] {
-  if (derivedFor?.snapshots !== s.snapshots || derivedFor.outbox !== s.outbox) {
-    derivedFor = { snapshots: s.snapshots, outbox: s.outbox, trips: s.snapshots.map((t) => applyOps(t, s.outbox)) };
+  if (derivedFor?.snapshots !== s.snapshots || derivedFor.outbox !== s.outbox || derivedFor.refused !== s.refused) {
+    const ops = s.refused.length ? [...s.refused.map((r) => r.op), ...s.outbox] : s.outbox;
+    derivedFor = { snapshots: s.snapshots, outbox: s.outbox, refused: s.refused, trips: s.snapshots.map((t) => applyOps(t, ops)) };
   }
   return derivedFor.trips;
 }
@@ -193,6 +210,24 @@ export function useTrips() {
 export function useTrip(id: string) {
   const s = useStore();
   return { trip: derive(s).find((t) => t.id === id), loaded: s.loaded };
+}
+
+/** Edits the server refused, newest last. */
+export function useRefused() {
+  return useStore().refused;
+}
+
+/** Sends a refused edit again (as a new edit), or lets it go. */
+export function retryRefused(opId: string) {
+  const r = state.refused.find((x) => x.op.id === opId);
+  if (!r) return;
+  const op = { ...r.op, id: crypto.randomUUID(), at: Date.now() } as Op;
+  setState({ refused: state.refused.filter((x) => x.op.id !== opId), outbox: [...state.outbox, op] });
+  void persist().then(sync);
+}
+export function dismissRefused(opId: string) {
+  setState({ refused: state.refused.filter((x) => x.op.id !== opId) });
+  void persist();
 }
 
 export function useSyncStatus() {
@@ -377,3 +412,7 @@ export const addExpense = (tripId: string, expense: Omit<Expense, "id" | "spentA
 
 export const deleteExpense = (tripId: string, expenseId: string) =>
   queue(tripId, { kind: "expense.delete", expenseId });
+
+export const saveBooking = (tripId: string, booking: BookingDraft) => queue(tripId, { kind: "booking.upsert", booking });
+
+export const deleteBooking = (tripId: string, bookingId: string) => queue(tripId, { kind: "booking.delete", bookingId });
