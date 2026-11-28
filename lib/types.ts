@@ -92,14 +92,19 @@ export type Note = {
   createdAt: string;
 };
 
+/** Who an expense is for: everyone on the trip evenly, one person entirely, or only whoever paid. */
+export type Split = { kind: "even" } | { kind: "for"; userId: string } | { kind: "own" };
+
 export type Expense = {
   id: string;
   amount: number;
   currency: Trip["currency"];
   category: string;
   paidBy?: string; // user id
+  split?: Split; // absent: even
+  day?: string; // the trip day it counts on (YYYY-MM-DD); absent: the day it was added
   stopId?: string;
-  note?: string;
+  note?: string; // what it was: "Fish and chips"
   spentAt: string;
 };
 

@@ -191,3 +191,19 @@ describe("bookings and labels", () => {
     expect(opLabel(at({ kind: "note.add", note: { id: "n", body: "x", createdAt: "" } }))).toEqual({ verb: "save", what: "your note" });
   });
 });
+
+describe("expense.upsert", () => {
+  const at = (o: object) => ({ id: crypto.randomUUID(), tripId: "t", at: 1, ...o }) as Op;
+  const ex = { id: "x", amount: 12, currency: "EUR" as const, category: "food", paidBy: "k", split: { kind: "even" as const }, day: "2026-12-21", note: "Pretzels", spentAt: "2026-12-21T10:00:00Z" };
+  it("adds a new expense, then edits it in place", () => {
+    const added = applyOps(trip, [at({ kind: "expense.upsert", expense: ex })]);
+    expect(added.expenses).toEqual([ex]);
+    const edited = applyOps(added, [at({ kind: "expense.upsert", expense: { ...ex, amount: 15, split: { kind: "for", userId: "t" } } })]);
+    expect(edited.expenses).toEqual([{ ...ex, amount: 15, split: { kind: "for", userId: "t" } }]);
+  });
+  it("sends the split and day to the server", () => {
+    const o = at({ kind: "expense.upsert", expense: ex });
+    expect(opToRpc(o).p_payload).toMatchObject({ split: { kind: "even" }, day: "2026-12-21", note: "Pretzels" });
+    expect(opLabel(o)).toEqual({ verb: "save", what: "Pretzels" });
+  });
+});

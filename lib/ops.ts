@@ -24,6 +24,7 @@ export type Op = OpBase &
     | { kind: "note.add"; note: Note }
     | { kind: "note.delete"; noteId: string }
     | { kind: "expense.add"; expense: Expense }
+    | { kind: "expense.upsert"; expense: Expense }
     | { kind: "expense.delete"; expenseId: string }
     | { kind: "booking.upsert"; booking: BookingDraft }
     | { kind: "booking.delete"; bookingId: string }
@@ -96,6 +97,13 @@ export function applyOps(trip: Trip, ops: Op[]): Trip {
         if (!expenses.some((e) => e.id === expense.id)) expenses.push(expense);
         break;
       }
+      case "expense.upsert": {
+        const { expense } = o as Extract<Op, { kind: "expense.upsert" }>;
+        const i = expenses.findIndex((e) => e.id === expense.id);
+        if (i < 0) expenses.push(expense);
+        else expenses[i] = expense;
+        break;
+      }
       case "expense.delete": {
         const { expenseId } = o as Extract<Op, { kind: "expense.delete" }>;
         expenses = expenses.filter((e) => e.id !== expenseId);
@@ -165,6 +173,10 @@ export function opToRpc(o: Op) {
       const { id, ...rest } = (o as Extract<Op, { kind: "expense.add" }>).expense;
       return call(id, rest);
     }
+    case "expense.upsert": {
+      const { id, ...rest } = (o as Extract<Op, { kind: "expense.upsert" }>).expense;
+      return call(id, rest);
+    }
     case "expense.delete":
       return call((o as Extract<Op, { kind: "expense.delete" }>).expenseId, {});
     case "booking.upsert": {
@@ -192,6 +204,8 @@ export function opLabel(o: Op, trip?: Trip): { verb: "save" | "delete"; what: st
       return { verb: "delete", what: "a note" };
     case "expense.add":
       return { verb: "save", what: (o as Extract<Op, { kind: "expense.add" }>).expense.note || "an expense" };
+    case "expense.upsert":
+      return { verb: "save", what: (o as Extract<Op, { kind: "expense.upsert" }>).expense.note || "an expense" };
     case "expense.delete":
       return { verb: "delete", what: "an expense" };
     case "booking.upsert":

@@ -390,7 +390,7 @@ Tactile and plain: filled, rounded, no outlines, a quiet 0.98 press.
 - **Error / Disabled:** errors are a 14px Danger Red line below the fields; a disabled submit drops to 40% opacity.
 
 ### Segmented Control
-A Soft Fill track with a 2px inset; the selected segment is white, semibold, with the Card shadow and a 10px radius; others are Slate. Used for the trip tabs (Plan / Bookings / Money / Notes, with Today first during a trip) and in forms (stop kind, paid by, time format).
+A Soft Fill track with a 2px inset; the selected segment is white, semibold, with the Card shadow and a 10px radius; others are Slate. Used for the trip tabs (Plan / Bookings / Money / Notes, with Today first during a trip) and in forms (stop kind, split, time format). Who paid, and whose an expense is, are person chips that wrap, so six people fit.
 
 ### Navigation
 - **Tab bar:** three places (Overview, Trips, Settings), fixed to the bottom, translucent white with a hairline top border and backdrop blur, clearing the home indicator. Items are a 25px icon over an 11px medium label; active is Route Blue with a 2px stroke, inactive Muted Slate with a 1.7px stroke. Hidden inside a trip.

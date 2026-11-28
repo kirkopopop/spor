@@ -409,8 +409,9 @@ export const addNote = (tripId: string, note: Pick<Note, "body" | "stopId" | "da
 
 export const deleteNote = (tripId: string, noteId: string) => queue(tripId, { kind: "note.delete", noteId });
 
-export const addExpense = (tripId: string, expense: Omit<Expense, "id" | "spentAt">) =>
-  queue(tripId, { kind: "expense.add", expense: { ...expense, id: crypto.randomUUID(), spentAt: new Date().toISOString() } });
+/** A new expense, or an edit of one (same id). */
+export const saveExpense = (tripId: string, expense: Omit<Expense, "id" | "spentAt"> & { id?: string; spentAt?: string }) =>
+  queue(tripId, { kind: "expense.upsert", expense: { ...expense, id: expense.id ?? crypto.randomUUID(), spentAt: expense.spentAt ?? new Date().toISOString() } });
 
 export const deleteExpense = (tripId: string, expenseId: string) =>
   queue(tripId, { kind: "expense.delete", expenseId });

@@ -394,6 +394,57 @@ export function buildServer(sb: SupabaseClient, userId: string) {
   );
 
   server.registerTool(
+    "log_expenses",
+    {
+      title: "Log expenses",
+      description:
+        "Money actually spent on the trip (not the plan: that's set_budget). Each: amount in the trip's currency, category (food, drinks, transport, tickets, stay, shopping, other), what it was, who paid (a member's user_id from get_trip; default the signed-in person), the trip day, and the split: 'even' among everyone on the trip, or the user_id of the one person it was for. Only log what the travellers told you they spent.",
+      inputSchema: {
+        trip_id: z.string().uuid(),
+        expected_revision: REVISION,
+        expenses: z.array(
+          z.object({
+            amount: z.number().positive().max(99999),
+            category: z.string().min(1),
+            note: z.string().min(1).describe("What it was, e.g. Fish and chips"),
+            paid_by: z.string().uuid().optional(),
+            day: DATE,
+            split: z.union([z.literal("even"), z.string().uuid()]).default("even"),
+          }),
+        ),
+      },
+    },
+    async ({ trip_id, expected_revision, expenses }) => {
+      const ctx = await context(trip_id, expected_revision);
+      if (typeof ctx === "string") return fail([ctx]);
+      const { data: members } = await sb.from("trip_members").select("user_id").eq("trip_id", trip_id);
+      const ids = new Set((members ?? []).map((m) => m.user_id as string));
+      const { data: trip } = await sb.from("trips").select("currency").eq("id", trip_id).single();
+      const errors = expenses.flatMap((e) => [
+        ...(e.paid_by && !ids.has(e.paid_by) ? [`"${e.note}": paid_by ${e.paid_by} is not on this trip`] : []),
+        ...(e.split !== "even" && !ids.has(e.split) ? [`"${e.note}": split ${e.split} is not on this trip`] : []),
+        ...(!ctx.days.has(e.day) ? [`"${e.note}": ${e.day} is not one of the trip's days`] : []),
+      ]);
+      if (errors.length) return fail(errors);
+      const rows = expenses.map((e) => ({
+        id: crypto.randomUUID(),
+        trip_id,
+        amount: e.amount,
+        currency: trip?.currency,
+        category: e.category,
+        note: e.note,
+        paid_by: e.paid_by ?? userId,
+        day: e.day,
+        split: e.split === "even" ? { kind: "even" } : { kind: "for", userId: e.split },
+      }));
+      const { error } = await sb.from("expenses").insert(rows);
+      if (error) return fail([error.message]);
+      await log(trip_id, "claude.log_expenses", { expenses: rows.map((r) => ({ note: r.note, amount: r.amount })) });
+      return ok({ saved: rows.length, revision: await revisionOf(trip_id) });
+    },
+  );
+
+  server.registerTool(
     "upsert_spare_ideas",
     {
       title: "Add spare-time ideas",

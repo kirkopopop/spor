@@ -1,14 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { money, plannedTotal } from "@/lib/format";
-import { settle, spentByCategory } from "@/lib/money";
-import { deleteExpense, deleteNote, saveBooking, useCanEdit, usePeople } from "@/lib/store";
-import type { Booking, Note, Trip } from "@/lib/types";
+import { dayMonth, money, plannedTotal } from "@/lib/format";
+import { balances, expensesByDay, settleUp, spending } from "@/lib/money";
+import { deleteNote, saveBooking, useCanEdit, usePeople } from "@/lib/store";
+import type { Booking, Expense, Note, Trip } from "@/lib/types";
 import { Back, ChatIcon, Check } from "./icons";
 import { Fold } from "./Fold";
 import { Sheet } from "./Sheet";
-import { BookingForm, ExpenseForm, NoteForm } from "./Forms";
+import { BookingForm, categoryLabel, ExpenseForm, NoteForm } from "./Forms";
 
 function TabHeader({ trip, onBack }: { trip: Trip; onBack: () => void }) {
   return (
@@ -141,94 +141,180 @@ function BookingList({ bookings, trip, onOpen }: { bookings: Booking[]; trip: Tr
   );
 }
 
+const GROUP = "group";
+
+/**
+ * The trip's money: who owes whom, where it went (for the group or one person: shared and
+ * individual, by category and by day), and every expense by day, each one tappable to edit.
+ */
 export function MoneyTab({ trip, onBack }: { trip: Trip; onBack?: () => void }) {
   const { members: people, me } = usePeople();
   const members = trip.members ?? people; // expenses split among the people on this trip
+  const ids = members.map((m) => m.userId);
   const canEdit = useCanEdit(trip);
-  const [adding, setAdding] = useState(false);
+  const [form, setForm] = useState<{ expense?: Expense }>();
+  const [who, setWho] = useState(GROUP);
   const expenses = trip.expenses ?? [];
-  const byCat = spentByCategory(expenses);
-  const spent = expenses.reduce((n, e) => n + e.amount, 0);
+  const cur = trip.currency;
+  const first = (id?: string) => members.find((m) => m.userId === id)?.name.split(" ")[0] ?? "Someone";
+  const nameOf = (id?: string) => (id === me ? "You" : first(id));
+  const shownWho = who === GROUP || ids.includes(who) ? who : GROUP;
+  const bals = balances(expenses, ids);
+  const transfers = settleUp(bals);
+  const view = spending(expenses, ids, trip.timezone, shownWho === GROUP ? undefined : shownWho);
   const planned = plannedTotal(trip);
-  const balance = settle(expenses, members, me);
-  const name = (id?: string) => (id === me ? "You" : (members.find((m) => m.userId === id)?.name ?? (id ? "Someone" : "")));
-  const lines = [
-    ...trip.budget,
-    ...Object.keys(byCat)
-      .filter((c) => !trip.budget.some((b) => b.category === c))
-      .map((c) => ({ category: c, label: c[0].toUpperCase() + c.slice(1), planned: 0 })),
-  ];
+  const byDay = expensesByDay(expenses, trip.timezone);
+  const dayDates = [...new Set([...trip.days.map((d) => d.date), ...Object.keys(view.byDay)])].sort();
+  const maxDay = Math.max(1, ...Object.values(view.byDay));
+  const plannedOf = (c: string) => trip.budget.find((b) => b.category === c)?.planned ?? 0;
+  const splitText = (e: Expense) =>
+    !e.split || e.split.kind === "even" ? "split evenly" : e.split.kind === "own" || e.split.userId === e.paidBy ? "not split" : `${first(e.split.userId)}'s`;
 
   return (
     <>
       {onBack && <TabHeader trip={trip} onBack={onBack} />}
       <main className="flex flex-col gap-5 px-5 pt-1 pb-8">
-        <section>
-          <div className="mb-2 flex items-baseline justify-between">
-            <h2 className="text-[15px] font-semibold">Money</h2>
-            {balance && (
-              <span className="text-[13px] text-muted">
-                {balance.owesMe > 0
-                  ? `${balance.with} owes you ${money(balance.owesMe, trip.currency)}`
-                  : balance.owesMe < 0
-                    ? `You owe ${balance.with} ${money(-balance.owesMe, trip.currency)}`
-                    : `Even with ${balance.with}`}
-              </span>
-            )}
-          </div>
-          {lines.length === 0 && expenses.length === 0 ? (
-            <Empty>None yet.</Empty>
-          ) : (
-            <div className="rounded-2xl bg-bg px-3.5 py-4">
-              <div className="flex items-baseline gap-1.5">
-                <span className="text-[26px] font-bold tracking-[-0.02em]">{money(spent, trip.currency)}</span>
-                {planned > 0 && <span className="text-sm text-muted">of {money(planned, trip.currency)} planned</span>}
-              </div>
-              {planned > 0 && (
-                <div className="mt-3 h-2 overflow-hidden rounded bg-divider">
-                  <div className="h-full bg-ink" style={{ width: `${Math.min(100, (spent / planned) * 100)}%` }} />
-                </div>
+        {expenses.length === 0 ? (
+          <Empty>None yet.</Empty>
+        ) : (
+          members.length > 1 && (
+            <section aria-label="Balance" className="rounded-2xl bg-bg px-3.5 py-4">
+              <h2 className="text-[13px] font-medium tracking-[0.02em] text-muted uppercase">Balance</h2>
+              {transfers.length === 0 ? (
+                <p className="mt-1 text-[20px] font-bold tracking-[-0.02em]">All square</p>
+              ) : (
+                transfers.map((t) => (
+                  <p key={`${t.from}-${t.to}`} className="tnum mt-1 text-[20px] leading-snug font-bold tracking-[-0.02em]">
+                    {nameOf(t.from)} {t.from === me ? "owe" : "owes"} {t.to === me ? "you" : first(t.to)} {money(t.amount, cur)}
+                  </p>
+                ))
               )}
-              <ul className="mt-4 flex flex-col gap-2.5 text-sm">
-                {lines.map((b) => (
-                  <li key={b.category} className="flex justify-between">
-                    <span>{b.label}</span>
+              <ul className="tnum mt-3 flex flex-col gap-1 text-[14px] text-ink-2">
+                {bals.map((b) => (
+                  <li key={b.userId} className="flex justify-between gap-3">
+                    <span>{nameOf(b.userId)}</span>
                     <span>
-                      <b className="font-semibold">{money(byCat[b.category] ?? 0, trip.currency)}</b>
-                      {b.planned > 0 && <span className="text-muted"> / {Math.round(b.planned).toLocaleString("en-GB")}</span>}
+                      paid <b className="font-semibold text-ink">{money(b.paid, cur)}</b> · share {money(b.share, cur)}
                     </span>
                   </li>
                 ))}
               </ul>
-            </div>
-          )}
-        </section>
+            </section>
+          )
+        )}
 
-        <TabActions add="Add expense" onAdd={canEdit ? () => setAdding(true) : undefined} ask={`In tur, look at the budget and spending for ${tripWords(trip)}. `} />
+        <TabActions add="Add expense" onAdd={canEdit ? () => setForm({}) : undefined} ask={`In tur, look at the budget and spending for ${tripWords(trip)}. `} />
 
         {expenses.length > 0 && (
-          <Fold label={`${expenses.length} expenses`}>
-            <ul className="divide-y divide-divider rounded-2xl bg-bg px-3.5">
-              {[...expenses].reverse().map((e) => (
-                <li key={e.id} className="flex items-center gap-3 py-3 text-sm">
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate">{e.note || e.category}</div>
-                    <div className="text-xs text-muted">{name(e.paidBy)}</div>
-                  </div>
-                  <span className="font-semibold">{money(e.amount, trip.currency)}</span>
-                  {canEdit && (
-                    <button onClick={() => deleteExpense(trip.id, e.id)} aria-label={`Delete ${e.note || e.category}`} className="text-xs text-muted">
-                      Delete
+          <section aria-label="Spending" className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-[15px] font-semibold">Spending</h2>
+              {members.length > 1 && (
+                <div role="radiogroup" aria-label="Whose spending" className="flex flex-wrap gap-1.5">
+                  {[GROUP, ...ids].map((id) => (
+                    <button key={id} type="button" role="radio" aria-checked={shownWho === id} onClick={() => setWho(id)}
+                      className={`hit rounded-full px-3 py-1 text-[13px] transition-colors ${shownWho === id ? "bg-ink font-semibold text-on-ink" : "bg-soft text-ink-2"}`}>
+                      {id === GROUP ? "Group" : id === me ? "Me" : first(id)}
                     </button>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </Fold>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-2xl bg-bg px-3.5 py-4">
+              <div className="tnum flex items-baseline gap-1.5">
+                <span className="text-[26px] font-bold tracking-[-0.02em]">{money(view.total, cur)}</span>
+                {shownWho === GROUP && planned > 0 && <span className="text-sm text-muted">of {money(planned, cur)} planned</span>}
+              </div>
+              {shownWho === GROUP && planned > 0 && (
+                <div className="mt-3 h-2 overflow-hidden rounded bg-divider">
+                  <div className="h-full bg-ink" style={{ width: `${Math.min(100, (view.total / planned) * 100)}%` }} />
+                </div>
+              )}
+              {members.length > 1 && (
+                <p className="tnum mt-2 text-[14px] text-ink-2">
+                  Shared {money(view.shared, cur)} · Individual {money(view.individual, cur)}
+                </p>
+              )}
+              <ul className="mt-4 flex flex-col gap-3">
+                {view.byCategory.map((c) => (
+                  <li key={c.category} className="tnum">
+                    <div className="flex justify-between text-[15px]">
+                      <span>{categoryLabel(trip, c.category)}</span>
+                      <span>
+                        <b className="font-semibold">{money(c.total, cur)}</b>
+                        {shownWho === GROUP && plannedOf(c.category) > 0 && <span className="text-muted"> / {money(plannedOf(c.category), cur)}</span>}
+                      </span>
+                    </div>
+                    {members.length > 1 && (
+                      <div className="text-[13px] text-muted">
+                        {[c.shared > 0 && `Shared ${money(c.shared, cur)}`, c.individual > 0 && `Individual ${money(c.individual, cur)}`].filter(Boolean).join(" · ")}
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            {dayDates.length > 1 && (
+              <ul aria-label="By day" className="flex flex-col gap-2 rounded-2xl bg-bg px-3.5 py-3.5">
+                {dayDates.map((d) => (
+                  <li key={d} className="tnum flex items-center gap-3 text-[14px]">
+                    <span className="w-16 shrink-0 text-ink-2">{dayMonth(d)}</span>
+                    <span className="h-2 flex-1 overflow-hidden rounded-full bg-divider">
+                      <span className="block h-full rounded-full bg-accent" style={{ width: `${((view.byDay[d] ?? 0) / maxDay) * 100}%` }} />
+                    </span>
+                    <span className="w-16 shrink-0 text-right font-medium">{view.byDay[d] ? money(view.byDay[d], cur) : "–"}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
+
+        {byDay.length > 0 && (
+          <section aria-label="All expenses" className="flex flex-col gap-3">
+            <h2 className="text-[15px] font-semibold">All expenses</h2>
+            {byDay.map((d) => (
+              <div key={d.date}>
+                <div className="tnum mb-1.5 flex justify-between px-1 text-[13px] font-medium tracking-[0.02em] text-muted uppercase">
+                  <span>{dayMonth(d.date)}</span>
+                  <span>{money(d.total, cur)}</span>
+                </div>
+                <ul className="divide-y divide-divider rounded-2xl bg-bg px-3.5">
+                  {d.expenses.map((e) => {
+                    const body = (
+                      <>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[15px]">{e.note || categoryLabel(trip, e.category)}</span>
+                          <span className="block truncate text-[13px] text-muted">
+                            {categoryLabel(trip, e.category)} · {e.paidBy ? `${nameOf(e.paidBy)} paid` : "Paid"}
+                            {members.length > 1 && ` · ${splitText(e)}`}
+                          </span>
+                        </span>
+                        <span className="tnum shrink-0 text-[15px] font-semibold">{money(e.amount, cur)}</span>
+                      </>
+                    );
+                    return (
+                      <li key={e.id}>
+                        {canEdit ? (
+                          <button onClick={() => setForm({ expense: e })} className="press flex min-h-14 w-full items-center gap-3 py-2.5 text-left">
+                            {body}
+                          </button>
+                        ) : (
+                          <div className="flex min-h-14 items-center gap-3 py-2.5">{body}</div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
+          </section>
         )}
       </main>
-      <Sheet open={adding} onClose={() => setAdding(false)} label="Add expense">
-        <ExpenseForm trip={trip} onDone={() => setAdding(false)} />
+      <Sheet open={!!form} onClose={() => setForm(undefined)} label={form?.expense ? "Edit expense" : "Add expense"}>
+        {form && <ExpenseForm key={form.expense?.id ?? "new"} trip={trip} expense={form.expense} onDone={() => window.history.back()} />}
       </Sheet>
     </>
   );
