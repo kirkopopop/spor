@@ -219,7 +219,8 @@ export function SettingsScreen() {
       <Group footer="Trips are shared one by one: open a trip and tap Share. Deleting your account removes the trips you own, your flights and your places; trips others shared with you stay theirs.">
         <Row
           onClick={async () => {
-            await supabase().auth.signOut();
+            // This device only: a global sign-out would also revoke the Claude connector's session.
+            await supabase().auth.signOut({ scope: "local" });
             // A full load drops this session's in-memory store before the next person signs in.
             // eslint-disable-next-line @next/next/no-location-assign-relative-destination
             window.location.assign("/login");
