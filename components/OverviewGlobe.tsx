@@ -7,67 +7,104 @@ import type { Trip } from "@/lib/types";
 import { dateRange, daysUntil } from "@/lib/format";
 import { destinationOf, tripPlace } from "@/lib/destination";
 import { tripRoutes, tripStage } from "@/lib/tripView";
-import { beenShading, tripPlaces } from "@/lib/places";
-import { flightPlaces } from "@/lib/flights";
+import { tripPlaces, type Place } from "@/lib/places";
+import { flightPlaces, travelStats, type Airport } from "@/lib/flights";
+import { loadAirports } from "@/lib/flightsStore";
 import { addPlace, removePlaces } from "@/lib/placesStore";
-import { usePeople, usePrefs } from "@/lib/store";
-import { useTravel } from "@/lib/useTravel";
+import { facing, flightRoutes, scopeFlights, scopeYear, type Scope } from "@/lib/world";
+import { usePrefs } from "@/lib/store";
 import { Globe, type GlobeBeen, type GlobePin } from "./map/Globe";
 import { TripTile } from "./Destination";
 import { PlacesSheet } from "./PlacesSheet";
 import { Sheet } from "./Sheet";
+import { airTime, km, TravelSheet, YearPicker, type Travel } from "./TravelStats";
 import { Chevron, Plus } from "./icons";
 
-type Filter = "all" | "planning" | "live" | "memory" | "been";
-const LABEL: Record<Filter, string> = { all: "All", planning: "Planning", live: "Live", memory: "Memory", been: "Been" };
-const STAGE_FILTERS = ["planning", "live", "memory"] as const;
-const EVERYONE = "everyone";
+type Layer = "countries" | "flights";
 
 /**
- * Your world: every trip you're on, with a place on a globe you can turn, and the places each
- * person has been. Filter by stage (Planning, Live, Memory) or to Been; tap a pin for the trip, a country to
- * log it.
+ * Your world, in one card: Ahead or Been (all time or a year) picked at the top, the globe showing it, and
+ * under the globe what it adds up to. Ahead, that's the next trip (`next`); so far or in a year,
+ * the countries and flights, which are also the globe's legend: tap one to see only that.
  */
-export function OverviewGlobe({ trips, today, focus, stats }: { trips: Trip[]; today: string; focus?: Trip; stats?: React.ReactNode }) {
-  const { members } = usePeople();
+export function OverviewGlobe({
+  trips,
+  today,
+  travel,
+  scope,
+  years,
+  onScope,
+  next,
+}: {
+  trips: Trip[]; // the ones in this scope
+  today: string;
+  travel: Travel;
+  scope: Scope;
+  years: string[]; // with something to show, newest first
+  onScope: (s: Scope) => void;
+  next: React.ReactNode;
+}) {
   const prefs = usePrefs();
-  const { people, me, rows, beenOf, flightsOf } = useTravel(today);
-  const all = useMemo<GlobePin[]>(
-    () =>
-      trips.flatMap((t) => {
-        const at = tripPlace(t);
-        const stage = tripStage(t, today);
-        return at ? [{ id: t.id, lat: at[0], lng: at[1], destination: destinationOf(t), done: stage === "memory", stage, name: t.name }] : [];
-      }),
-    [trips, today],
-  );
-  const [filter, setFilter] = useState<Filter>(all.length ? "all" : "been");
+  const { me, rows, beenOf, flightsOf, nameOf, trips: allTrips } = travel;
+  const ahead = scope === "ahead";
+  const year = scopeYear(scope);
+  const mine = beenOf(me);
+  const myFlights = flightsOf(me);
+
+  const [lastBeen, setLastBeen] = useState<Scope>(ahead ? "all" : scope); // where Been goes back to
+  const [layer, setLayer] = useState<Layer>();
   const [selectedId, setSelectedId] = useState<string>();
-  const [person, setPerson] = useState<string | undefined>(me);
-  const [adding, setAdding] = useState(false);
+  const [open, setOpen] = useState<"places" | "stats">();
   const [toast, setToast] = useState<{ text: string; undo?: () => void }>();
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const [airports, setAirports] = useState<Map<string, Airport>>();
+  const hasFlights = myFlights.length > 0;
+  useEffect(() => {
+    if (!hasFlights) return;
+    let live = true;
+    loadAirports().then(
+      (all) => live && setAirports(new Map(all.map((a) => [a[0], a]))),
+      () => {}, // offline and not cached: the globe goes without its flights
+    );
+    return () => {
+      live = false;
+    };
+  }, [hasFlights]);
 
-  const shownPerson = person ?? me;
-  const mine = beenOf(me);
-
-  const pins = useMemo(() => (filter === "been" ? [] : filter === "all" ? all : all.filter((p) => p.stage === filter)), [all, filter]);
-  const routes = useMemo(
-    () =>
-      tripRoutes(
-        trips.filter((t) => pins.some((p) => p.id === t.id)),
-        today,
-      ),
-    [trips, pins, today],
+  const stats = useMemo(
+    () => travelStats({ flights: myFlights, trips: allTrips, today, personName: nameOf(me), beenCountries: mine.countries, year }),
+    [myFlights, allTrips, today, nameOf, me, mine, year],
   );
-  const focusAt = useMemo(() => (focus ? tripPlace(focus) : undefined), [focus]);
-  const globeBeen = useMemo<GlobeBeen | undefined>(() => {
-    if (filter !== "been") return undefined;
-    const shown = shownPerson === EVERYONE ? people.map((p) => beenOf(p.userId)) : [beenOf(shownPerson)];
-    const cities = shown.flatMap((b) => b.cities).filter((c): c is typeof c & { lat: number; lng: number } => c.lat != null && c.lng != null);
-    return { shading: beenShading(shown), people: shown.length, cities: cities.map((c) => ({ lat: c.lat, lng: c.lng, name: c.name, country: c.country })) };
-  }, [filter, shownPerson, people, beenOf]);
-  const shownBeen = shownPerson === EVERYONE ? undefined : beenOf(shownPerson);
+
+  const pins = useMemo<GlobePin[]>(
+    () =>
+      layer
+        ? []
+        : trips.flatMap((t) => {
+            const at = tripPlace(t);
+            const stage = tripStage(t, today);
+            return at ? [{ id: t.id, lat: at[0], lng: at[1], destination: destinationOf(t), done: stage === "memory", stage, name: t.name }] : [];
+          }),
+    [trips, today, layer],
+  );
+  const routes = useMemo(() => (layer ? [] : tripRoutes(trips, today)), [trips, today, layer]);
+  const flown = useMemo(() => (airports ? flightRoutes(scopeFlights(myFlights, scope, today), airports) : []), [airports, myFlights, scope, today]);
+  const been = useMemo<GlobeBeen | undefined>(() => {
+    if (ahead || layer === "flights") return undefined;
+    const cities = year ? tripPlaces(trips, today, nameOf(me)).filter((p) => p.kind === "city") : mine.cities;
+    return {
+      shading: Object.fromEntries(stats.countryCodes.map((c) => [c, 1])),
+      people: 1,
+      cities: cities.filter((c): c is Place & { lat: number; lng: number } => c.lat != null && c.lng != null),
+    };
+  }, [ahead, layer, year, trips, today, nameOf, me, mine, stats]);
+
+  // Ahead faces the next trip; the past, the middle of where you went.
+  const focus = useMemo(() => {
+    const at = trips.map(tripPlace).filter((p) => p != null);
+    if (ahead) return at[0];
+    return facing([...at, ...flown.flatMap((r) => [r.a, r.b].map((a): [number, number] => [a[4], a[5]]))]);
+  }, [ahead, trips, flown]);
 
   useEffect(() => () => clearTimeout(toastTimer.current), []);
   const say = (text: string, undo?: () => void) => {
@@ -76,9 +113,10 @@ export function OverviewGlobe({ trips, today, focus, stats }: { trips: Trip[]; t
     toastTimer.current = setTimeout(() => setToast(undefined), 4500);
   };
 
-  // A tap on a country in your own Been view logs it, or takes back one you logged by itself.
+  // With countries alone on the globe, a tap on one logs it, or takes back one you logged by itself.
+  // Only then: a stray tap on the everyday globe must never change where you've been.
+  const logging = scope === "all" && layer === "countries";
   async function tapCountry(iso: string, name: string) {
-    if (shownPerson !== me) return;
     const logged = rows.filter((r) => r.userId === me && r.country === iso);
     const countryRow = logged.find((r) => r.kind === "country");
     try {
@@ -88,7 +126,7 @@ export function OverviewGlobe({ trips, today, focus, stats }: { trips: Trip[]; t
       } else if (
         countryRow?.id &&
         logged.length === 1 &&
-        ![...tripPlaces(trips, today, members.find((m) => m.userId === me)?.name), ...flightPlaces(flightsOf(me))].some((p) => p.country === iso)
+        ![...tripPlaces(allTrips, today, nameOf(me)), ...flightPlaces(scopeFlights(myFlights, "all", today))].some((p) => p.country === iso)
       ) {
         await removePlaces([countryRow.id]);
         say(`Removed ${name}`, () => addPlace({ kind: "country", country: iso, name }, me));
@@ -101,148 +139,187 @@ export function OverviewGlobe({ trips, today, focus, stats }: { trips: Trip[]; t
   }
 
   const selected = trips.find((t) => t.id === selectedId && pins.some((p) => p.id === t.id));
-  const count = (f: Filter) => (f === "been" ? mine.countries.size : f === "all" ? all.length : all.filter((p) => p.stage === f).length);
-  // Only the stages that have a trip, so the pill stays short.
-  const filters: Filter[] = all.length ? ["all", ...STAGE_FILTERS.filter((s) => count(s) > 0), "been"] : ["been"];
-  const firstName = (userId: string) => (userId === me ? "Me" : (members.find((m) => m.userId === userId)?.name ?? "").split(" ")[0]);
+  const pick = (s: Scope) => {
+    onScope(s);
+    if (s !== "ahead") setLastBeen(s);
+    setLayer(undefined);
+    setSelectedId(undefined);
+  };
+  const toggle = (l: Layer) => {
+    setLayer(layer === l ? undefined : l);
+    setSelectedId(undefined);
+  };
 
   return (
     <section
-      aria-label="Your trips on a globe"
-      className="relative h-[360px] overflow-hidden rounded-[22px] bg-[radial-gradient(circle_at_50%_46%,#f7f9fc,#dde5ee)] shadow-[var(--shadow-card)] min-[640px]:h-[440px] min-[1024px]:h-full dark:bg-[radial-gradient(circle_at_50%_46%,#121a24,#04070b)]"
+      aria-label="Your world"
+      className="flex flex-col overflow-hidden rounded-[22px] bg-card shadow-[var(--shadow-card)] min-[1024px]:h-full"
     >
-      <Globe
-        pins={pins}
-        routes={routes}
-        selectedId={selected?.id}
-        onSelect={setSelectedId}
-        focus={focusAt}
-        been={globeBeen}
-        cityMarks={prefs.cityMarks}
-        onCountryTap={tapCountry}
-        className="absolute inset-0"
-      />
-
-      <div className="absolute top-3 left-3 flex flex-col items-start gap-2">
-        <Segmented
-          label="Show"
-          options={filters.map((f) => ({ value: f, label: LABEL[f], count: count(f) }))}
-          value={filter}
-          onChange={(f) => {
-            setFilter(f as Filter);
-            setSelectedId(undefined);
-          }}
+      <div className="relative h-[320px] shrink-0 overflow-hidden bg-[radial-gradient(circle_at_50%_46%,#f7f9fc,#dde5ee)] min-[640px]:h-[420px] min-[1024px]:h-auto min-[1024px]:min-h-0 min-[1024px]:flex-1 min-[1024px]:shrink dark:bg-[radial-gradient(circle_at_50%_46%,#121a24,#04070b)]">
+        <Globe
+          pins={pins}
+          routes={routes}
+          arcs={layer === "countries" ? undefined : flown}
+          selectedId={selected?.id}
+          onSelect={setSelectedId}
+          focus={focus}
+          been={been}
+          cityMarks={prefs.cityMarks}
+          onCountryTap={logging ? tapCountry : undefined}
+          className="absolute inset-0"
         />
-        {filter === "been" && people.length > 1 && (
-          <Segmented
-            label="Whose"
-            options={[
-              ...people.map((p) => ({ value: p.userId, label: firstName(p.userId) })),
-              { value: EVERYONE, label: people.length === 2 ? "Both" : "Everyone" },
-            ]}
-            value={shownPerson ?? ""}
-            onChange={setPerson}
-          />
-        )}
-      </div>
 
-      {filter === "been" ? (
-        <div className="absolute inset-x-3 bottom-3 flex items-end justify-between gap-3">
-          <p className="tnum rounded-full bg-card/88 px-3 py-1.5 text-[13px] text-ink-2 shadow-[var(--shadow-float)] backdrop-blur-md">
-            {shownBeen ? (
-              <>
-                <b className="font-semibold text-ink">{shownBeen.countries.size}</b> {shownBeen.countries.size === 1 ? "country" : "countries"} ·{" "}
-                <b className="font-semibold text-ink">{shownBeen.cities.length}</b> {shownBeen.cities.length === 1 ? "city" : "cities"}
-              </>
-            ) : (
-              <>
-                <b className="font-semibold text-ink">{Object.values(globeBeen?.shading ?? {}).filter((n) => n >= people.length).length}</b> countries together
-              </>
-            )}
-          </p>
+        <div className="absolute top-3 left-3 flex items-center gap-2">
+          <div role="radiogroup" aria-label="Show" className="flex rounded-full bg-card/88 p-0.5 shadow-[var(--shadow-float)] backdrop-blur-md">
+            {(["ahead", "been"] as const).map((v) => {
+              const on = (v === "ahead") === ahead;
+              return (
+                <button
+                  key={v}
+                  role="radio"
+                  aria-checked={on}
+                  onClick={() => !on && pick(v === "ahead" ? "ahead" : lastBeen)}
+                  className={`hit rounded-full px-3.5 py-1 text-[13px] transition-colors ${on ? "bg-ink font-semibold text-on-ink" : "text-ink-2 hover:text-ink"}`}
+                >
+                  {v === "ahead" ? "Ahead" : "Been"}
+                </button>
+              );
+            })}
+          </div>
+          {!ahead && years.length > 0 && (
+            <YearPicker value={scope} years={years} onChange={pick} className="bg-card/88 shadow-[var(--shadow-float)] backdrop-blur-md" />
+          )}
+        </div>
+
+        {logging ? (
           <button
-            onClick={() => setAdding(true)}
-            className="press inline-flex items-center gap-1.5 rounded-full bg-accent px-3.5 py-2 text-[14px] font-semibold text-on-fill shadow-[var(--shadow-float)]"
+            onClick={() => setOpen("places")}
+            className="press absolute right-3 bottom-3 inline-flex items-center gap-1.5 rounded-full bg-accent px-3.5 py-2 text-[14px] font-semibold text-on-fill shadow-[var(--shadow-float)]"
           >
             <Plus size={16} />
             Places
           </button>
-        </div>
-      ) : selected ? (
-        <Link
-          key={selected.id}
-          href={`/trips/${selected.id}`}
-          className="press absolute inset-x-3 bottom-3 flex items-center gap-3 rounded-2xl bg-card/95 p-3 pr-2 shadow-[var(--shadow-float)] backdrop-blur-md [animation:rise_320ms_cubic-bezier(.16,1,.3,1)_both]"
-        >
-          <TripTile trip={selected} />
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-[16px] font-semibold">{selected.name}</span>
-            <span className="tnum block truncate text-[14px] text-muted">{when(selected, today)}</span>
-          </span>
-          <Chevron size={18} className="shrink-0 -rotate-90 text-faint" />
-        </Link>
-      ) : (
-        stats && <div className="pointer-events-none absolute bottom-3 left-3">{stats}</div>
-      )}
-
-      {toast && (
-        <div
-          role="status"
-          className="absolute inset-x-3 bottom-16 mx-auto flex max-w-sm items-center justify-between gap-3 rounded-2xl bg-ink px-4 py-2.5 text-[14px] text-on-ink shadow-[var(--shadow-float)] [animation:rise_240ms_cubic-bezier(.16,1,.3,1)_both]"
-        >
-          <span>{toast.text}</span>
-          {toast.undo && (
-            <button
-              onClick={() => {
-                toast.undo?.();
-                setToast(undefined);
-              }}
-              className="press font-semibold text-accent-soft"
+        ) : (
+          selected && (
+            <Link
+              key={selected.id}
+              href={`/trips/${selected.id}`}
+              className="press absolute inset-x-3 bottom-3 flex items-center gap-3 rounded-2xl bg-card/95 p-3 pr-2 shadow-[var(--shadow-float)] backdrop-blur-md [animation:rise_320ms_cubic-bezier(.16,1,.3,1)_both]"
             >
-              Undo
-            </button>
-          )}
+              <TripTile trip={selected} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[16px] font-semibold">{selected.name}</span>
+                <span className="tnum block truncate text-[14px] text-muted">{when(selected, today)}</span>
+              </span>
+              <Chevron size={18} className="shrink-0 -rotate-90 text-faint" />
+            </Link>
+          )
+        )}
+
+        {toast && (
+          <div
+            role="status"
+            className="absolute inset-x-3 bottom-16 mx-auto flex max-w-sm items-center justify-between gap-3 rounded-2xl bg-ink px-4 py-2.5 text-[14px] text-on-ink shadow-[var(--shadow-float)] [animation:rise_240ms_cubic-bezier(.16,1,.3,1)_both]"
+          >
+            <span>{toast.text}</span>
+            {toast.undo && (
+              <button
+                onClick={() => {
+                  toast.undo?.();
+                  setToast(undefined);
+                }}
+                className="press font-semibold text-accent-soft"
+              >
+                Undo
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {ahead ? (
+        next
+      ) : (
+        <div className="p-2">
+          <div role="group" aria-label="Show on the globe" className="grid grid-cols-2 gap-1">
+            <Figure
+              value={stats.countries}
+              label={stats.countries === 1 ? "country" : "countries"}
+              detail={!year && mine.cities.length > 0 ? `${mine.cities.length} ${mine.cities.length === 1 ? "city" : "cities"}` : undefined}
+              mark={<span className="size-2.5 rounded-full bg-ok" />}
+              on={layer === "countries"}
+              dim={layer === "flights"}
+              onClick={() => toggle("countries")}
+            />
+            <Figure
+              value={stats.flights}
+              label={stats.flights === 1 ? "flight" : "flights"}
+              detail={stats.flights > 0 ? `${airTime(stats)} in the air` : undefined}
+              mark={<span className="h-[3px] w-3.5 rounded-full bg-accent" />}
+              on={layer === "flights"}
+              dim={layer === "countries"}
+              onClick={() => toggle("flights")}
+            />
+          </div>
+          <button onClick={() => setOpen("stats")} className="press mt-1 flex min-h-12 w-full items-center gap-2.5 border-t border-divider px-3 pt-1 text-left">
+            <span className="flex-1 text-[16px] font-semibold">All travel stats</span>
+            {stats.km > 0 && <span className="tnum text-[15px] text-muted">{km(stats.km)} km</span>}
+            <Chevron size={18} className="shrink-0 -rotate-90 text-faint" />
+          </button>
         </div>
       )}
 
-      {/* Out of the globe's panel (fixed on wide screens), so the sheet covers the whole page. */}
-      {adding &&
+      {/* Out of the globe's panel (fixed on wide screens), so a sheet covers the whole page. */}
+      {open &&
         createPortal(
-          <Sheet open onClose={() => setAdding(false)} label="Places been">
-            <PlacesSheet me={me} logged={rows} been={mine} />
-          </Sheet>,
+          open === "places" ? (
+            <Sheet open onClose={() => setOpen(undefined)} label="Places been">
+              <PlacesSheet me={me} logged={rows} been={mine} />
+            </Sheet>
+          ) : (
+            <Sheet open onClose={() => setOpen(undefined)} label="Travel">
+              <TravelSheet today={today} travel={travel} range={ahead ? "all" : scope} onRange={pick} />
+            </Sheet>
+          ),
           document.body,
         )}
     </section>
   );
 }
 
-function Segmented({
-  label,
-  options,
+/** A total that is also a legend entry: its mark is how it's drawn on the globe, a tap shows it alone. */
+function Figure({
   value,
-  onChange,
+  label,
+  detail,
+  mark,
+  on,
+  dim,
+  onClick,
 }: {
+  value: number;
   label: string;
-  options: { value: string; label: string; count?: number }[];
-  value: string;
-  onChange: (v: string) => void;
+  detail?: string;
+  mark: React.ReactNode;
+  on: boolean;
+  dim: boolean;
+  onClick: () => void;
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className="flex rounded-full bg-card/88 p-0.5 shadow-[var(--shadow-float)] backdrop-blur-md">
-      {options.map((o) => (
-        <button
-          key={o.value}
-          role="radio"
-          aria-checked={value === o.value}
-          onClick={() => onChange(o.value)}
-          className={`hit tnum rounded-full px-3 py-1 text-[13px] transition-colors ${value === o.value ? "bg-ink font-semibold text-on-ink" : "text-ink-2 hover:text-ink"}`}
-        >
-          {o.label}
-          {o.count != null && <span className={`ml-1 ${value === o.value ? "opacity-70" : "text-muted"}`}>{o.count}</span>}
-        </button>
-      ))}
-    </div>
+    <button
+      aria-pressed={on}
+      onClick={onClick}
+      className={`press rounded-2xl px-3 py-2.5 text-left ${on ? "bg-soft" : ""}`}
+    >
+      <span className={`block transition-opacity ${dim ? "opacity-55" : ""}`}>
+        <span className="tnum block text-[24px] leading-tight font-bold tracking-[-0.02em]">{value}</span>
+        <span className="flex items-center gap-1.5 text-[15px] text-ink-2">
+          {mark}
+          {label}
+        </span>
+        <span className="tnum block min-h-[18px] text-[13px] text-muted">{detail}</span>
+      </span>
+    </button>
   );
 }
 

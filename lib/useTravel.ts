@@ -11,7 +11,7 @@ import type { Member } from "./types";
 
 /**
  * Where the signed-in person has been and flown: what they logged, their ended trips (matched by
- * first name, so a trip they only planned or watch doesn't count) and the countries they flew to.
+ * first name, so a trip they only planned or watch doesn't count) and the countries they flew to (a flight booked for later waits for its day).
  * The globe and the travel stats read the same sets, so their counts always agree. Each account's
  * flights and places are its own; `companions` are the people they may log a flight for.
  */
@@ -26,7 +26,7 @@ export function useTravel(today: string) {
   // Flights you logged for a companion come back too; your stats count only your own.
   const mine = useMemo(() => flights.filter((f) => !f.userId || f.userId === me), [flights, me]);
   const been = useMemo(
-    () => beenBy(me, rows, [...tripPlaces(trips, today, myName), ...flightPlaces(mine)]),
+    () => beenBy(me, rows, [...tripPlaces(trips, today, myName), ...flightPlaces(mine.filter((f) => f.date <= today))]),
     [me, rows, trips, today, myName, mine],
   );
   // You, then everyone on a trip you can edit (one booking often covers both).

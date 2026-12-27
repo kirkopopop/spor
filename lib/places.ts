@@ -18,6 +18,10 @@ export type Been = { countries: Set<string>; cities: Place[] };
 
 const titleCase = (slug: string) => slug.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+const first = (name: string) => name.trim().split(/\s+/)[0].toLowerCase();
+
+/** A trip lists people by first name ("Kirill"); an account often has the full one ("Kirill Kopytov"). */
+export const samePerson = (a: string, b: string) => first(a) === first(b);
 
 /**
  * What a person's ended trips add: each trip's country and every city it stayed in, with a dot
@@ -27,7 +31,7 @@ export function tripPlaces(trips: Trip[], today: string, personName?: string): P
   const out: Place[] = [];
   for (const t of trips) {
     const ended = t.stage === "memory" || (!!t.endDate && t.endDate < today);
-    const onIt = !personName || t.people.some((p) => sameName(p, personName));
+    const onIt = !personName || t.people.some((p) => samePerson(p, personName));
     const country = destinationOf(t).country;
     if (!ended || !onIt || !country) continue;
     out.push({ kind: "country", country, name: country, fromTrip: t.name });
@@ -52,11 +56,4 @@ export function beenBy(userId: string | undefined, logged: Place[], fromTrips: P
   // A city's country counts even when the country wasn't logged on its own.
   const countries = new Set([...mine, ...fromTrips].map((p) => p.country));
   return { countries, cities };
-}
-
-/** For the globe: each country shaded by how many of the people shown have been there. */
-export function beenShading(people: Been[]): Record<string, number> {
-  const out: Record<string, number> = {};
-  for (const b of people) for (const c of b.countries) out[c] = (out[c] ?? 0) + 1;
-  return out;
 }

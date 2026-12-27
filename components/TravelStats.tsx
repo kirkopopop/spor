@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { createPortal } from "react-dom";
 import {
   airlineCounts,
   airTimeText,
@@ -26,87 +25,57 @@ import { usePrefs } from "@/lib/store";
 import { useTravel } from "@/lib/useTravel";
 import { field, primaryButton } from "./Forms";
 import { FlightMap } from "./map/FlightMap";
-import { Sheet } from "./Sheet";
 import { Back, Chevron, Mode, Plus } from "./icons";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const ALL = "all";
-const km = (n: number) => n.toLocaleString("en-GB");
+export const km = (n: number) => n.toLocaleString("en-GB");
 // A total past ten hours reads in whole hours, so it fits beside the other figures.
-const airTime = (s: Stats) => (s.flights === 0 ? "0h" : `${s.estimated ? "~" : ""}${s.minutes >= 600 ? `${Math.round(s.minutes / 60)}h` : duration(s.minutes)}`);
+export const airTime = (s: Stats) => (s.flights === 0 ? "0h" : `${s.estimated ? "~" : ""}${s.minutes >= 600 ? `${Math.round(s.minutes / 60)}h` : duration(s.minutes)}`);
+export function aroundEarth(n: number) {
+  const laps = n / EARTH_KM;
+  return laps < 1 ? `${Math.max(1, Math.round(laps * 100))}% of the way around the Earth` : `${laps.toFixed(1)} times around the Earth`;
+}
 const dayMonth = (iso: string) => `${Number(iso.slice(8, 10))} ${MONTHS[Number(iso.slice(5, 7)) - 1]}`;
 const firstName = (name?: string) => (name ?? "").split(" ")[0];
 
-/** Overview's travel numbers for the signed-in person: all time or this year; the sheet has the rest. */
-export function TravelCard({ today }: { today: string }) {
-  const travel = useTravel(today);
-  const { me, trips, beenOf, flightsOf, nameOf } = travel;
-  const [range, setRange] = useState<string>(ALL);
-  const [open, setOpen] = useState(false);
-  const year = today.slice(0, 4);
-  const stats = travelStats({
-    flights: flightsOf(me),
-    trips,
-    today,
-    personName: nameOf(me),
-    beenCountries: beenOf(me).countries,
-    year: range === ALL ? undefined : year,
-  });
-
+/** All time or one year. The phone's own picker does the choosing, so ten years take no more room than two. */
+export function YearPicker({ value, years, onChange, className = "" }: { value: string; years: string[]; onChange: (v: string) => void; className?: string }) {
   return (
-    <section className="relative rounded-[22px] bg-card p-5 shadow-[var(--shadow-card)]">
-      {/* The whole card opens the sheet; the range switch sits above this layer. */}
-      <button onClick={() => setOpen(true)} aria-label="Open travel stats" className="press absolute inset-0 rounded-[22px]" />
-      <div className="pointer-events-none relative flex items-center justify-between gap-3">
-        <h2 className="flex items-center gap-1 text-[20px] font-bold tracking-[-0.02em]">
-          Travel
-          <Chevron size={18} className="-rotate-90 text-faint" />
-        </h2>
-        <div className="pointer-events-auto">
-          <Segmented
-            label="Range"
-            value={range}
-            onChange={setRange}
-            options={[
-              { value: ALL, label: "All time" },
-              { value: year, label: year },
-            ]}
-          />
-        </div>
-      </div>
-      <dl className="pointer-events-none relative mt-4 grid grid-cols-2 gap-x-4 gap-y-4 min-[420px]:grid-cols-4">
-        <Figure value={String(stats.countries)} label={stats.countries === 1 ? "country" : "countries"} />
-        <Figure value={String(stats.flights)} label={stats.flights === 1 ? "flight" : "flights"} />
-        <Figure value={airTime(stats)} label="in the air" />
-        <Figure value={km(stats.km)} label="km flown" />
-      </dl>
-      {open &&
-        createPortal(
-          <Sheet open onClose={() => setOpen(false)} label="Travel">
-            <TravelSheet today={today} travel={travel} />
-          </Sheet>,
-          document.body,
-        )}
-    </section>
+    <span className={`hit tnum relative inline-flex items-center gap-1 rounded-full py-1.5 pr-2.5 pl-3.5 text-[13px] font-semibold text-ink has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent ${className}`}>
+      {value === ALL ? "All time" : value}
+      <Chevron size={14} className="text-muted" />
+      <select
+        aria-label="Year"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="absolute inset-x-0 -inset-y-2 z-10 cursor-pointer appearance-none text-[16px] text-ink opacity-0"
+      >
+        <option value={ALL}>All time</option>
+        {years.map((y) => (
+          <option key={y}>{y}</option>
+        ))}
+      </select>
+    </span>
   );
 }
 
-function Figure({ value, label }: { value: string; label: string }) {
-  return (
-    <div className="flex flex-col-reverse">
-      <dt className="text-[13px] text-muted">{label}</dt>
-      <dd className="tnum text-[24px] leading-tight font-bold tracking-[-0.02em]">{value}</dd>
-    </div>
-  );
-}
-
-type Travel = ReturnType<typeof useTravel>;
+export type Travel = ReturnType<typeof useTravel>;
 
 /** Everything about where someone went and how far they flew, by year, with their flights. */
-function TravelSheet({ today, travel }: { today: string; travel: Travel }) {
+export function TravelSheet({
+  today,
+  travel,
+  range,
+  onRange: setRange,
+}: {
+  today: string;
+  travel: Travel;
+  range: string; // "all" or a year: Overview's own, so closing the sheet leaves both on the same one
+  onRange: (r: string) => void;
+}) {
   const { me, people, companions, trips, beenOf, flightsOf, nameOf } = travel;
   const [person, setPerson] = useState(me ?? "");
-  const [range, setRange] = useState<string>(ALL);
   const [editing, setEditing] = useState<Flight | "new">();
   const [airports, setAirports] = useState<Map<string, Airport>>();
   useEffect(() => {
@@ -141,14 +110,14 @@ function TravelSheet({ today, travel }: { today: string; travel: Travel }) {
       />
     );
 
-  const laps = stats.km / EARTH_KM;
-  const perYear = years.map((y) => ({ year: y, km: flights.filter((f) => f.date.startsWith(y)).reduce((n, f) => n + f.km, 0) }));
+  const perYear = years.map((y) => ({ year: y, km: flights.filter((f) => f.date <= today && f.date.startsWith(y)).reduce((n, f) => n + f.km, 0) }));
   const maxKm = Math.max(1, ...perYear.map((y) => y.km));
 
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 pr-10">
         <h3 className="text-[22px] font-bold tracking-[-0.02em]">Travel</h3>
+        {years.length > 0 && <YearPicker value={shownRange} years={years} onChange={setRange} className="bg-soft" />}
         {people.length > 1 && (
           <Segmented
             label="Whose"
@@ -158,24 +127,6 @@ function TravelSheet({ today, travel }: { today: string; travel: Travel }) {
           />
         )}
       </div>
-
-      {years.length > 0 && (
-        <div role="radiogroup" aria-label="Year" className="-mx-5 -my-1.5 flex gap-2 overflow-x-auto px-5 py-1.5 [scrollbar-width:none]">
-          {[ALL, ...years].map((y) => (
-            <button
-              key={y}
-              role="radio"
-              aria-checked={shownRange === y}
-              onClick={() => setRange(y)}
-              className={`press hit tnum shrink-0 rounded-full px-3.5 py-1.5 text-[14px] transition-colors ${
-                shownRange === y ? "bg-ink font-semibold text-on-ink" : "bg-soft text-ink-2"
-              }`}
-            >
-              {y === ALL ? "All time" : y}
-            </button>
-          ))}
-        </div>
-      )}
 
       <p className="tnum flex items-baseline gap-2">
         <span className="text-[52px] leading-none font-semibold tracking-[-0.03em]">{stats.countries}</span>
@@ -214,7 +165,7 @@ function TravelSheet({ today, travel }: { today: string; travel: Travel }) {
                 <span className="text-[17px] font-semibold text-muted">km flown</span>
               </p>
               <p className="mt-1.5 text-[15px] text-ink-2">
-                {laps < 1 ? `${Math.max(1, Math.round(laps * 100))}% of the way around the Earth` : `${laps.toFixed(1)} times around the Earth`}
+                {aroundEarth(stats.km)}
               </p>
             </div>
           )}
