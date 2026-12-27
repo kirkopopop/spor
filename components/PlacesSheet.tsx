@@ -11,7 +11,7 @@ import { field } from "./Forms";
  * Places been, for the signed-in person: one field finds a country or a city; below it, everything
  * so far, by country. Trips that have ended are there already and can't be removed here.
  */
-export function PlacesSheet({ me, logged, been }: { me?: string; logged: Place[]; been: Been }) {
+export function PlacesSheet({ me, logged, been, bare }: { me?: string; logged: Place[]; been: Been; bare?: boolean /* under someone else's title */ }) {
   const [q, setQ] = useState("");
   const [cities, setCities] = useState<(Place & { region?: string })[]>([]);
   const [searching, setSearching] = useState(false);
@@ -73,13 +73,15 @@ export function PlacesSheet({ me, logged, been }: { me?: string; logged: Place[]
     .sort((a, b) => a.name.localeCompare(b.name));
 
   return (
-    <div className="flex flex-col gap-4 pr-10">
-      <div>
-        <h3 className="text-[22px] font-bold tracking-[-0.02em]">Places been</h3>
-        <p className="tnum mt-0.5 text-[15px] text-muted">
-          {been.countries.size} {been.countries.size === 1 ? "country" : "countries"} · {been.cities.length} {been.cities.length === 1 ? "city" : "cities"}
-        </p>
-      </div>
+    <div className={`flex flex-col gap-4 ${bare ? "" : "pr-10"}`}>
+      {!bare && (
+        <div>
+          <h3 className="text-[22px] font-bold tracking-[-0.02em]">Places been</h3>
+          <p className="tnum mt-0.5 text-[15px] text-muted">
+            {been.countries.size} {been.countries.size === 1 ? "country" : "countries"} · {been.cities.length} {been.cities.length === 1 ? "city" : "cities"}
+          </p>
+        </div>
+      )}
 
       <label className="relative block">
         <span className="sr-only">Find a country or city</span>

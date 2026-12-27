@@ -385,7 +385,7 @@ function Cell({ value, label }: { value: string; label: string }) {
 }
 
 /** A flight by hand: when, from, to, and air time if known. Distance comes from the airports. */
-function FlightForm({
+export function FlightForm({
   flight,
   airports,
   people,
@@ -393,6 +393,7 @@ function FlightForm({
   knownAirlines,
   today,
   onDone,
+  bare,
 }: {
   flight?: Flight;
   airports?: Map<string, Airport>;
@@ -400,7 +401,8 @@ function FlightForm({
   defaultPerson: string;
   knownAirlines: string[];
   today: string;
-  onDone: () => void;
+  onDone: (saved?: { from: string; to: string; date: string }) => void;
+  bare?: boolean; // under someone else's title, with nothing to go back to
 }) {
   const [date, setDate] = useState(flight?.date ?? today);
   const [from, setFrom] = useState<Airport | undefined>(flight && airports?.get(flight.from));
@@ -416,12 +418,12 @@ function FlightForm({
   const minutes = time.trim() ? parseAirTime(time) : undefined;
   const valid = !!between && from![0] !== to![0] && /^\d{4}-\d{2}-\d{2}$/.test(date) && (!time.trim() || minutes != null) && who.length > 0;
 
-  async function run(action: () => Promise<void>) {
+  async function run(action: () => Promise<void>, saved?: Parameters<typeof onDone>[0]) {
     setBusy(true);
     setError(undefined);
     try {
       await action();
-      onDone();
+      onDone(saved);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't save that flight.");
       setBusy(false);
@@ -432,17 +434,19 @@ function FlightForm({
     e.preventDefault();
     if (!valid || !between) return;
     const base = { ...between, date, minutes, airline: airline.trim() || undefined };
-    void run(() => (flight ? updateFlight(flight.id, { ...base, userId: flight.userId }) : addFlights(who.map((userId) => ({ ...base, userId })))));
+    void run(() => (flight ? updateFlight(flight.id, { ...base, userId: flight.userId }) : addFlights(who.map((userId) => ({ ...base, userId })))), base);
   }
 
   return (
     <form onSubmit={save} className="flex flex-col gap-3">
-      <div className="flex items-center gap-2 pr-10">
-        <button type="button" onClick={onDone} aria-label="Back to travel" className="press -ml-2 flex size-10 items-center justify-center rounded-full text-ink-2">
-          <Back size={22} />
-        </button>
-        <h3 className="text-xl font-bold tracking-[-0.02em]">{flight ? "Edit flight" : "Add flight"}</h3>
-      </div>
+      {!bare && (
+        <div className="flex items-center gap-2 pr-10">
+          <button type="button" onClick={() => onDone()} aria-label="Back to travel" className="press -ml-2 flex size-10 items-center justify-center rounded-full text-ink-2">
+            <Back size={22} />
+          </button>
+          <h3 className="text-xl font-bold tracking-[-0.02em]">{flight ? "Edit flight" : "Add flight"}</h3>
+        </div>
+      )}
 
       <label>
         <span className="mb-1 block px-1 text-[13px] font-medium text-muted">Date</span>
@@ -591,7 +595,7 @@ function AirportField({
   );
 }
 
-function Segmented({ label, options, value, onChange }: { label: string; options: { value: string; label: string }[]; value: string; onChange: (v: string) => void }) {
+export function Segmented({ label, options, value, onChange }: { label: string; options: { value: string; label: string }[]; value: string; onChange: (v: string) => void }) {
   return (
     <div role="radiogroup" aria-label={label} className="flex rounded-full bg-soft p-0.5">
       {options.map((o) => (

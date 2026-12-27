@@ -15,7 +15,7 @@ import { facing, flightRoutes, scopeFlights, scopeYear, type Scope } from "@/lib
 import { usePrefs } from "@/lib/store";
 import { Globe, type GlobeBeen, type GlobePin } from "./map/Globe";
 import { TripTile } from "./Destination";
-import { PlacesSheet } from "./PlacesSheet";
+import { AddSheet } from "./AddSheet";
 import { Sheet } from "./Sheet";
 import { airTime, km, TravelSheet, YearPicker, type Travel } from "./TravelStats";
 import { Chevron, Plus } from "./icons";
@@ -54,13 +54,14 @@ export function OverviewGlobe({
   const [lastBeen, setLastBeen] = useState<Scope>(ahead ? "all" : scope); // where Been goes back to
   const [layer, setLayer] = useState<Layer>();
   const [selectedId, setSelectedId] = useState<string>();
-  const [open, setOpen] = useState<"places" | "stats">();
+  const [open, setOpen] = useState<"add" | "stats">();
   const [toast, setToast] = useState<{ text: string; undo?: () => void }>();
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [airports, setAirports] = useState<Map<string, Airport>>();
   const hasFlights = myFlights.length > 0;
+  const needAirports = hasFlights || open === "add";
   useEffect(() => {
-    if (!hasFlights) return;
+    if (!needAirports) return;
     let live = true;
     loadAirports().then(
       (all) => live && setAirports(new Map(all.map((a) => [a[0], a]))),
@@ -69,7 +70,7 @@ export function OverviewGlobe({
     return () => {
       live = false;
     };
-  }, [hasFlights]);
+  }, [needAirports]);
 
   const stats = useMemo(
     () => travelStats({ flights: myFlights, trips: allTrips, today, personName: nameOf(me), beenCountries: mine.countries, year }),
@@ -131,7 +132,7 @@ export function OverviewGlobe({
         await removePlaces([countryRow.id]);
         say(`Removed ${name}`, () => addPlace({ kind: "country", country: iso, name }, me));
       } else {
-        say(`${name} comes from a trip, a flight or a city. Change it in Places.`);
+        say(`${name} comes from a trip, a flight or a city. Change it under Add.`);
       }
     } catch (e) {
       say(e instanceof Error ? e.message : "Couldn't change that place.");
@@ -191,35 +192,34 @@ export function OverviewGlobe({
           )}
         </div>
 
-        {logging ? (
+        {!ahead && !selected && (
           <button
-            onClick={() => setOpen("places")}
-            className="press absolute right-3 bottom-3 inline-flex items-center gap-1.5 rounded-full bg-accent px-3.5 py-2 text-[14px] font-semibold text-on-fill shadow-[var(--shadow-float)]"
+            onClick={() => setOpen("add")}
+            className="press absolute right-3 bottom-3 inline-flex min-h-11 items-center gap-1.5 rounded-full bg-accent pr-4 pl-3.5 text-[15px] font-semibold text-on-fill shadow-[var(--shadow-float)]"
           >
-            <Plus size={16} />
-            Places
+            <Plus size={17} />
+            Add
           </button>
-        ) : (
-          selected && (
-            <Link
-              key={selected.id}
-              href={`/trips/${selected.id}`}
-              className="press absolute inset-x-3 bottom-3 flex items-center gap-3 rounded-2xl bg-card/95 p-3 pr-2 shadow-[var(--shadow-float)] backdrop-blur-md [animation:rise_320ms_cubic-bezier(.16,1,.3,1)_both]"
-            >
-              <TripTile trip={selected} />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[16px] font-semibold">{selected.name}</span>
-                <span className="tnum block truncate text-[14px] text-muted">{when(selected, today)}</span>
-              </span>
-              <Chevron size={18} className="shrink-0 -rotate-90 text-faint" />
-            </Link>
-          )
+        )}
+        {selected && (
+          <Link
+            key={selected.id}
+            href={`/trips/${selected.id}`}
+            className="press absolute inset-x-3 bottom-3 flex items-center gap-3 rounded-2xl bg-card/95 p-3 pr-2 shadow-[var(--shadow-float)] backdrop-blur-md [animation:rise_320ms_cubic-bezier(.16,1,.3,1)_both]"
+          >
+            <TripTile trip={selected} />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[16px] font-semibold">{selected.name}</span>
+              <span className="tnum block truncate text-[14px] text-muted">{when(selected, today)}</span>
+            </span>
+            <Chevron size={18} className="shrink-0 -rotate-90 text-faint" />
+          </Link>
         )}
 
         {toast && (
           <div
             role="status"
-            className="absolute inset-x-3 bottom-16 mx-auto flex max-w-sm items-center justify-between gap-3 rounded-2xl bg-ink px-4 py-2.5 text-[14px] text-on-ink shadow-[var(--shadow-float)] [animation:rise_240ms_cubic-bezier(.16,1,.3,1)_both]"
+            className="absolute inset-x-3 bottom-[68px] mx-auto flex max-w-sm items-center justify-between gap-3 rounded-2xl bg-ink px-4 py-2.5 text-[14px] text-on-ink shadow-[var(--shadow-float)] [animation:rise_240ms_cubic-bezier(.16,1,.3,1)_both]"
           >
             <span>{toast.text}</span>
             {toast.undo && (
@@ -272,9 +272,19 @@ export function OverviewGlobe({
       {/* Out of the globe's panel (fixed on wide screens), so a sheet covers the whole page. */}
       {open &&
         createPortal(
-          open === "places" ? (
-            <Sheet open onClose={() => setOpen(undefined)} label="Places been">
-              <PlacesSheet me={me} logged={rows} been={mine} />
+          open === "add" ? (
+            <Sheet open onClose={() => setOpen(undefined)} label="Add">
+              <AddSheet
+                start={layer === "flights" ? "flight" : "place"}
+                travel={travel}
+                airports={airports}
+                today={today}
+                onFlight={(f) => {
+                  if (window.history.state?.turSheet) window.history.back(); // closes the sheet, as Back does
+                  else setOpen(undefined);
+                  say(`Added ${f.from} → ${f.to}${f.date > today ? ". It's under Ahead." : ""}`);
+                }}
+              />
             </Sheet>
           ) : (
             <Sheet open onClose={() => setOpen(undefined)} label="Travel">
