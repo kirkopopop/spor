@@ -2,36 +2,12 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { Airport, Flight } from "@/lib/flights";
+import { flightRoutes } from "@/lib/world";
 
 type Geo = { features: { properties: { iso: string }; geometry: { type: "Polygon" | "MultiPolygon"; coordinates: number[][][] | number[][][][] } }[] };
 
 const ASPECT = 1.8; // width / height of the card
 const PAD = 6; // degrees around the routes
-
-/** Points along the great circle from a to b ([lat, lng]), longitudes kept continuous. */
-function arc(a: [number, number], b: [number, number], steps = 48): [number, number][] {
-  const v = ([lat, lng]: [number, number]) => {
-    const p = (lat * Math.PI) / 180;
-    const l = (lng * Math.PI) / 180;
-    return [Math.cos(p) * Math.cos(l), Math.cos(p) * Math.sin(l), Math.sin(p)];
-  };
-  const [p, q] = [v(a), v(b)];
-  const w = Math.acos(Math.min(1, Math.max(-1, p[0] * q[0] + p[1] * q[1] + p[2] * q[2])));
-  if (w < 1e-6) return [a, b];
-  const out: [number, number][] = [];
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps;
-    const s1 = Math.sin((1 - t) * w) / Math.sin(w);
-    const s2 = Math.sin(t * w) / Math.sin(w);
-    const [x, y, z] = [s1 * p[0] + s2 * q[0], s1 * p[1] + s2 * q[1], s1 * p[2] + s2 * q[2]];
-    let lng = (Math.atan2(y, x) * 180) / Math.PI;
-    const prev = out[out.length - 1];
-    if (prev) while (lng - prev[1] > 180) lng -= 360;
-    if (prev) while (prev[1] - lng > 180) lng += 360;
-    out.push([(Math.atan2(z, Math.hypot(x, y)) * 180) / Math.PI, lng]);
-  }
-  return out;
-}
 
 /**
  * Where a person flew, drawn flat: the routes as great circles in route blue over the countries
@@ -47,19 +23,7 @@ export function FlightMap({ flights, airports, been }: { flights: Flight[]; airp
     };
   }, []);
 
-  const routes = useMemo(() => {
-    const seen = new Map<string, { a: Airport; b: Airport; n: number }>();
-    for (const f of flights) {
-      const a = airports.get(f.from);
-      const b = airports.get(f.to);
-      if (!a || !b) continue;
-      const key = [f.from, f.to].sort().join("-");
-      const r = seen.get(key);
-      if (r) r.n++;
-      else seen.set(key, { a, b, n: 1 });
-    }
-    return [...seen.values()].map((r) => ({ ...r, points: arc([r.a[4], r.a[5]], [r.b[4], r.b[5]]) }));
-  }, [flights, airports]);
+  const routes = useMemo(() => flightRoutes(flights, airports), [flights, airports]);
 
   const frame = useMemo(() => {
     const pts = routes.flatMap((r) => r.points);

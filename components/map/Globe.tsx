@@ -10,6 +10,7 @@ import { token, useTheme } from "@/lib/theme";
 import { FLAGS, flagUrl } from "@/lib/flags";
 import { FLAG_BANDS, groupFlags } from "@/lib/flagGroups";
 import { DestinationMark } from "../Destination";
+import type { FlightRoute } from "@/lib/world";
 import type { MapRoute } from "./TripMap";
 
 /** Places been, for the globe: countries shaded by how many of the people shown have been, city dots. */
@@ -36,6 +37,7 @@ function fitZoom(box: HTMLElement, share = 0.8) {
 export function Globe({
   pins,
   routes = [],
+  arcs,
   selectedId,
   onSelect,
   focus,
@@ -46,9 +48,10 @@ export function Globe({
 }: {
   pins: GlobePin[];
   routes?: MapRoute[];
+  arcs?: FlightRoute[]; // flights, as great circles
   selectedId?: string;
   onSelect: (id: string | undefined) => void;
-  focus?: [number, number]; // where to face first: the next trip
+  focus?: [number, number]; // the side to face; the globe turns there when it changes
   been?: GlobeBeen; // shown when set
   cityMarks?: "dot" | "flag"; // each city as a green dot or its country's flag
   onCountryTap?: (iso: string, name: string) => void;
@@ -60,6 +63,7 @@ export function Globe({
   const [gen, setGen] = useState(0);
   const [readyGen, setReadyGen] = useState(0);
   const [faces, setFaces] = useState<{ id: string; el: HTMLElement }[]>([]);
+  const leaned = useRef(false); // zoomed in on a selected trip
   const touched = useRef(false); // the person has moved the globe: stop turning it for them
   const onSelectRef = useRef(onSelect);
   const onCountryRef = useRef(onCountryTap);
@@ -84,7 +88,7 @@ export function Globe({
         zoom: fitZoom(box.current),
         minZoom: fitZoom(box.current, 0.55),
         maxZoom: 9,
-        attributionControl: false, // added top-right below, clear of the card's own text at the bottom
+        attributionControl: false, // added bottom-left below, clear of the years along the top
         // With a mouse or trackpad the wheel zooms; on a phone the page scrolls past it (pinch zooms there).
         scrollZoom: matchMedia("(hover: hover) and (pointer: fine)").matches,
         dragRotate: false,
@@ -94,7 +98,7 @@ export function Globe({
       m.touchZoomRotate.disableRotation();
       // Zoom buttons for a mouse; on a phone, pinch does it and the buttons would crowd the filters.
       if (matchMedia("(min-width: 640px)").matches) m.addControl(new ml.NavigationControl({ showCompass: false }), "top-right");
-      m.addControl(new ml.AttributionControl({ compact: true }), "top-right");
+      m.addControl(new ml.AttributionControl({ compact: true }), "bottom-left");
       const stop = () => {
         touched.current = true;
       };
@@ -129,7 +133,7 @@ export function Globe({
       map.current?.remove();
       map.current = null;
     };
-    // focus only seeds the first view; it doesn't rebuild the globe
+    // focus only seeds the first view here; the effect below turns to a new one
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [theme]);
 
@@ -189,6 +193,37 @@ export function Globe({
       // Offline: no style, no lines; the pins still show.
     }
   }, [gen, readyGen, routes]);
+
+  // Flights, as thin blue great circles; a route flown more than once a little wider.
+  useEffect(() => {
+    const m = map.current;
+    if (!gen || readyGen !== gen || !m) return;
+    const data = {
+      type: "FeatureCollection" as const,
+      features: (arcs ?? []).map((r) => ({
+        type: "Feature" as const,
+        properties: { n: r.n },
+        geometry: { type: "LineString" as const, coordinates: r.points.map(([lat, lng]) => [lng, lat]) },
+      })),
+    };
+    const src = m.getSource<GeoJSONSource>("globe-flights");
+    if (src) {
+      src.setData(data);
+      return;
+    }
+    try {
+      m.addSource("globe-flights", { type: "geojson", data });
+      m.addLayer({
+        id: "globe-flights",
+        type: "line",
+        source: "globe-flights",
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: { "line-color": token("accent"), "line-width": ["case", [">", ["get", "n"], 1], 2, 1.4], "line-opacity": 0.7 },
+      });
+    } catch {
+      // Offline: no style, no lines.
+    }
+  }, [gen, readyGen, arcs]);
 
   // Places been: countries filled under the labels, a dot per city. The outlines load the first time.
   useEffect(() => {
@@ -312,8 +347,18 @@ export function Globe({
     };
   }, [gen, readyGen, been, cityMarks]);
 
+  // A new side to face (another year, or what's ahead): turn there, whole globe in view.
+  const faced = useRef(focus);
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !focus || !box.current || (faced.current?.[0] === focus[0] && faced.current?.[1] === focus[1])) return;
+    faced.current = focus;
+    touched.current = true; // it has something to show now: stay on it
+    leaned.current = false;
+    m.easeTo({ center: [focus[1], focus[0]], zoom: fitZoom(box.current), duration: 1200, essential: false });
+  }, [gen, focus]);
+
   // Selecting a trip turns the globe to it and leans in; putting it down pulls back to the whole globe.
-  const leaned = useRef(false);
   useEffect(() => {
     const m = map.current;
     if (!m || !box.current) return;

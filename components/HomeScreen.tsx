@@ -1,9 +1,7 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
-import journey from "@/assets/photos/journey.jpg";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { usePeople, useTrips } from "@/lib/store";
 import { dateRange, daysUntil, monthYear, todayIn } from "@/lib/format";
 import { groupTrips, tripCardChips } from "@/lib/tripView";
@@ -13,43 +11,50 @@ import { OverviewGlobe } from "./OverviewGlobe";
 import { DestinationMark, DestinationPhoto, LandmarkIcon, TripTile } from "./Destination";
 import { destinationOf } from "@/lib/destination";
 import { ChatIcon } from "./icons";
-import { TravelCard } from "./TravelStats";
+import { samePerson } from "@/lib/places";
+import { travelYears } from "@/lib/flights";
+import { scopeTrips, scopeYear, type Scope } from "@/lib/world";
+import { useTravel } from "@/lib/useTravel";
 import { useClaudeConnected } from "@/lib/useClaudeConnected";
 
-/** Overview: every trip at a glance, the next one first. */
+/**
+ * Overview: one stretch of time at once. What's picked on the globe (Ahead, or Been: all time or a year)
+ * decides the globe, the numbers under it and the trips below. It opens on what's ahead, or, with
+ * nothing planned, on everywhere you've been.
+ */
 export function HomeScreen() {
   const { trips, loaded } = useTrips();
   const { members, me } = usePeople();
   const today = todayIn("Europe/Copenhagen");
+  const travel = useTravel(today);
   const groups = useMemo(() => groupTrips(trips, today), [trips, today]);
+  const [picked, setPicked] = useState<Scope>();
   const myName = members.find((m) => m.userId === me)?.name;
+
+  const next = groups.now[0] ?? groups.upcoming[0];
+  const flights = travel.flightsOf(me);
+  const years = useMemo(() => travelYears(flights, trips, today, myName), [flights, trips, today, myName]);
+  const travelled = groups.past.length > 0 || years.length > 0 || travel.beenOf(me).countries.size > 0;
+  const scope = picked ?? (next || !travelled ? "ahead" : "all");
+  const shown = useMemo(() => scopeTrips(groups, scope), [groups, scope]);
 
   if (!loaded) return <div className="min-h-dvh" aria-busy="true" />;
 
-  const next = groups.now[0] ?? groups.upcoming[0];
   const later = [...groups.now, ...groups.upcoming].filter((t) => t !== next);
-  const year = today.slice(0, 4);
-  const thisYear = groups.past.filter((t) => t.startDate.startsWith(year));
-  const daysAway = thisYear.reduce((n, t) => n + t.days.length, 0);
-  const cities = new Set(thisYear.flatMap((t) => t.days.map((d) => d.city).filter(Boolean))).size;
+  const year = scopeYear(scope);
 
   return (
     <Screen
       title="Overview"
       aside={
         <OverviewGlobe
-          trips={trips}
+          trips={shown}
           today={today}
-          focus={next}
-          stats={
-            thisYear.length > 0 && (
-              <p className="rounded-full bg-card/88 px-3 py-1.5 text-[13px] text-ink-2 shadow-[var(--shadow-float)] backdrop-blur-md">
-                {year}: <b className="font-semibold text-ink">{thisYear.length}</b> {thisYear.length === 1 ? "trip" : "trips"} ·{" "}
-                <b className="font-semibold text-ink">{daysAway}</b> days away · <b className="font-semibold text-ink">{cities}</b>{" "}
-                {cities === 1 ? "city" : "cities"}
-              </p>
-            )
-          }
+          travel={travel}
+          scope={scope}
+          years={years}
+          onScope={setPicked}
+          next={next ? <NextTrip trip={next} live={groups.now.includes(next)} myName={myName} /> : <EmptyNext />}
         />
       }
       action={
@@ -62,12 +67,16 @@ export function HomeScreen() {
         </Link>
       }
     >
-      {next ? <NextTrip trip={next} live={groups.now.includes(next)} myName={myName} /> : <EmptyNext />}
-      <TravelCard today={today} />
-
-      {later.length > 0 && <TripGroup title="Upcoming" trips={later} />}
-      {groups.ideas.length > 0 && <TripGroup title="Ideas" trips={groups.ideas} />}
-      {groups.past.length > 0 && <TripGroup title="Past" trips={groups.past} />}
+      {scope === "ahead" ? (
+        <>
+          {later.length > 0 && <TripGroup title="Upcoming" trips={later} />}
+          {groups.ideas.length > 0 && <TripGroup title="Ideas" trips={groups.ideas} />}
+          {/* Nothing else ahead: the past trips, so the page never ends at one card. */}
+          {later.length + groups.ideas.length === 0 && groups.past.length > 0 && <TripGroup title="Past trips" trips={groups.past} />}
+        </>
+      ) : (
+        shown.length > 0 && <TripGroup title={year ? `Trips in ${year}` : "Past trips"} trips={shown} />
+      )}
     </Screen>
   );
 }
@@ -75,7 +84,7 @@ export function HomeScreen() {
 function NextTrip({ trip, live, myName }: { trip: Trip; live: boolean; myName?: string }) {
   const days = daysUntil(trip.startDate, trip.timezone);
   const empty = trip.days.every((d) => d.stops.length === 0);
-  const others = trip.people.filter((p) => p !== myName);
+  const others = trip.people.filter((p) => !myName || !samePerson(p, myName));
 
   const dest = destinationOf(trip);
   const countdown = live ? (
@@ -94,7 +103,7 @@ function NextTrip({ trip, live, myName }: { trip: Trip; live: boolean; myName?: 
   );
 
   return (
-    <section className="overflow-hidden rounded-[22px] bg-card shadow-[var(--shadow-card)]">
+    <div>
       {dest.photo ? (
         // Where you're going, before anything is read: the place, its name, the days left.
         <Link href={`/trips/${trip.id}`} className="press group relative block h-[196px] overflow-hidden text-white">
@@ -138,23 +147,18 @@ function NextTrip({ trip, live, myName }: { trip: Trip; live: boolean; myName?: 
           ))
         )}
       </div>
-    </section>
+    </div>
   );
 }
 
 function EmptyNext() {
   return (
-    <section className="overflow-hidden rounded-[22px] bg-card shadow-[var(--shadow-card)]">
-      <div className="relative h-[132px] bg-map">
-        <Image src={journey} alt="" fill sizes="(min-width: 640px) 608px, 100vw" placeholder="blur" className="object-cover object-[52%_45%]" />
+    <div className="p-5">
+      <h2 className="text-[20px] font-bold tracking-[-0.02em]">No trip coming up</h2>
+      <div className="mt-3">
+        <PlanWithClaude ask="Let's plan a new trip in tur." />
       </div>
-      <div className="p-5">
-        <h2 className="text-[20px] font-bold tracking-[-0.02em]">No trip coming up</h2>
-        <div className="mt-3">
-          <PlanWithClaude ask="Let's plan a new trip in tur." />
-        </div>
-      </div>
-    </section>
+    </div>
   );
 }
 

@@ -98,6 +98,13 @@ describe("travelStats", () => {
     expect(travelStats({ ...base, year: "2025" })).toMatchObject({ countries: 1, flights: 3, estimated: true }); // US only: FRA was a connection
   });
 
+  it("leaves out a flight booked for later until its day", () => {
+    const booked = [...flights, f("6", "2026-12-21", "CPH", "MUC", "DK", "DE", 810)];
+    expect(travelStats({ ...base, flights: booked }).flights).toBe(5);
+    expect(travelStats({ ...base, flights: booked, today: "2026-12-21" }).flights).toBe(6);
+    expect(travelYears([f("7", "2027-03-01", "CPH", "BLQ", "DK", "IT", 1200)], [], "2026-11-28")).toEqual([]);
+  });
+
   it("a year with nothing", () => {
     expect(travelStats({ ...base, year: "2019" })).toMatchObject({ countries: 0, flights: 0, km: 0, minutes: 0, estimated: false, longest: undefined });
   });

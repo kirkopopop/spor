@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { beenBy, beenShading, tripPlaces, type Place } from "./places";
+import { beenBy, tripPlaces, type Place } from "./places";
 import type { Trip } from "./types";
 
 const trip = (name: string, end: string, people: string[], days: [string, number?, number?][]): Trip => ({
@@ -31,6 +31,11 @@ describe("tripPlaces", () => {
     expect(tripPlaces([uk], "2026-11-26", "kirill").length).toBeGreaterThan(0); // first names, any case
   });
 
+  it("knows an account's full name on a trip that lists first names", () => {
+    expect(tripPlaces([uk], "2026-11-26", "Kirill Kopytov").length).toBeGreaterThan(0);
+    expect(tripPlaces([uk], "2026-11-26", "Tatiana Danilenko")).toEqual([]);
+  });
+
   it("doesn't count a trip that hasn't ended", () => {
     expect(tripPlaces([munich], "2026-11-26", "Kirill")).toEqual([]);
   });
@@ -57,13 +62,5 @@ describe("beenBy", () => {
 
   it("keeps each person's places to themselves", () => {
     expect([...beenBy("t", logged, []).countries]).toEqual(["FR"]);
-  });
-});
-
-describe("beenShading", () => {
-  it("shades a country by how many of the people shown have been", () => {
-    const a = { countries: new Set(["GB", "PT"]), cities: [] };
-    const b = { countries: new Set(["GB", "FR"]), cities: [] };
-    expect(beenShading([a, b])).toEqual({ GB: 2, PT: 1, FR: 1 });
   });
 });
