@@ -21,26 +21,26 @@ export default function Privacy() {
       </Section>
 
       <Section title="What we store">
-        Your name and email address; the trips you create or that others share with you (days, stops, bookings, budgets, expenses
-        and notes); the flights and places you log; and your settings. If you sign in with Google, tur receives only your name,
+        Your name and email address; the trips you create or that others share with you (days, stops, bookings, budgets, expenses,
+        photos, ratings and notes); the flights and places you log; and your settings. If you sign in with Google, tur receives only your name,
         email address and profile picture from Google, and keeps the name and email.
       </Section>
 
       <Section title="Who can see it">
-        Your trips are private until you share them. People you share a trip with see that trip, its notes and expenses, and your
-        name. Your flights and places are visible only to you, except a flight someone logged for you on a shared trip, which they
+        Your trips are private until you share them. People you share a trip with see that trip, its notes, expenses, photos and ratings, and
+        your name. Photos lose their location before they leave your phone. Your flights and places are visible only to you, except a flight someone logged for you on a shared trip, which they
         can also see. If you connect Claude to tur, Claude reads and changes your trips on your behalf, with your permission.
       </Section>
 
       <Section title="Where it is kept">
-        Data is stored with Supabase (database and sign-in, EU region, Ireland) and the app runs on Vercel. Walking routes are
+        Data is stored with Supabase (database, photos and sign-in, EU region, Ireland) and the app runs on Vercel. Walking routes are
         worked out by sending stop coordinates, without your name, to a public routing service (FOSSGIS OSRM). Nothing is sold or
         shared for advertising.
       </Section>
 
       <Section title="Your choices">
-        From a trip&apos;s ⋯ menu you can delete a trip you own, which removes it with its days, stops, bookings, budget, expenses and
-        notes for everyone it&apos;s shared with, or leave a trip shared with you. In Settings you can change your name and delete your
+        From a trip&apos;s ⋯ menu you can delete a trip you own, which removes it with its days, stops, bookings, budget, expenses,
+        photos and notes for everyone it&apos;s shared with, or leave a trip shared with you. In Settings you can change your name and delete your
         account, which removes your sign-in, the trips you own, your flights and your places.
       </Section>
 

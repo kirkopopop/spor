@@ -431,8 +431,15 @@ Adding is one sheet, behind the blue **Add** button always at the globe's bottom
 ### Sign-in
 The front door is a window onto a journey. Phone: the form first, under the wordmark, so signing in never needs a scroll; below it the portrait photo (London at dusk) as a 28px-radius panel filling the rest, with "Trips, planned and lived." in 28px white. Laptop: the wide train-window photo as an inset 28px-radius panel on the left, the form in its own column on the right under a quiet row of landmarks. Art-directed with `<picture>`, so only one photo downloads. The photo settles once (scale 1.06 to 1 over 2.4s); reduced motion skips it.
 
+### Trip journal (in Memory)
+What the trip was like, kept apart from the plan (`lib/journal.ts`, `lib/journalStore.ts`; without its tables Memory simply goes without it).
+
+- **Places** are stops that are somewhere: errands and journeys drop out and a hotel shows once. Grouped Eat, Drink, See & do, Stay, best first; a row is name, day and time, everyone's average in stars, then comments by name and its photos. Stars are Ink on Hairline, never gold: colour stays for state and action. Tap a row to rate: Went / Didn't go (a tick), five 56px stars, a comment; unrated places follow one another ("Save, 12 more").
+- **Awards**: best meal, best drink, best moment, biggest surprise, never again; one pick each, shown once when everyone agrees.
+- **Photos** are shrunk on the phone (1600px and 480px, location dropped), put on their day and place by the camera's clock, and kept in a private bucket behind hour-long links. They replace the stock cover (starred ones first), run as a strip under each day and place, and open full screen: swipe, star for the cover, delete (two taps). A place marked Didn't go never names a photo.
+
 ### Memory (past trips)
-A past trip opens on a Memory tab before Plan. One big number (places reached, Display 52px) with "of N planned" and how many days were told from the plan; the facts in one 15px line (days, cities, km on foot from routed walks, spend of planned); then Day by day rows (ticked / planned, or "N planned" for an unticked day), Didn't make it (only recorded days), and the notes as a Journal, oldest first. The map shows each day's line through the places reached with one green pin per day; tapping a pin or a day row opens that day's plan.
+A past trip opens on a Memory tab before Plan. One big number (places reached, Display 52px) with "of N planned" and how many days were told from the plan; the facts in one 15px line (days, cities, km on foot from routed walks, spend of planned); then Day by day rows (ticked / planned, or "N planned" for an unticked day), Places, Awards, Didn't make it (only recorded days), and the notes, oldest first. The map shows each day's line through the places reached with one green pin per day; tapping a pin or a day row opens that day's plan.
 
 ### Night palette
 Set before first paint from the System / Light / Dark choice (Settings → Preferences → Appearance; saved on the device and on the account). Ground #0b0f14, sheets #161c24, ink #e9eef3, muted #8d99a6 (5:1 on soft), accent #5b9bff, fixed #ff8f57, ok #41d098, danger #ff6b6b; text on fills turns #0b0f14; the selected segment lifts to raised #343e4a. Every text pairing is at least 4.5:1. The map switches to OpenFreeMap's dark style.

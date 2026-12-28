@@ -28,7 +28,7 @@ Planning happens in Claude, not in the app: tur is where the plan lives. Each tr
 ## Operating Context
 
 - Places been: each person keeps the countries and cities they've visited on their own Overview globe. Ended tur trips count automatically for the people on them; earlier travel is logged by hand in a few taps.
-- A trip moves through stages: Idea → Planning → Live → Memory. Memory is a recap tab on past trips (places reached, km on foot, spend, places not reached, the notes as a journal, the route as it happened); photos are not built yet.
+- A trip moves through stages: Idea → Planning → Live → Memory. Memory is a recap tab on past trips (places reached, km on foot, spend, places not reached, the notes, the route as it happened) and the trip's journal: photos by day and place, stars and a comment per place from each person, and five award picks.
 - Planning: day timeline with stops, travel between stops with leave-by times, "Pick one" options, bookings checklist, budget, rain plan per day, spare-time ideas per city, notes.
 - Live: Now/Next, tick stops, expenses, notes; offline with an edit queue that syncs.
 - Hand edits in the app are light: pick an option, move a time, tick, add/edit/delete a stop (with its place), bookings (add, tick, edit), notes, expenses (add, edit, delete).
@@ -40,7 +40,7 @@ Planning happens in Claude, not in the app: tur is where the plan lives. Each tr
 - Stack: Next.js 16 (App Router, cache components), Supabase (Postgres with RLS, Auth, OAuth 2.1 server for the connector, Realtime), Vercel. Local-first client store in IndexedDB.
 - Data per trip: days, stops (time, kind fixed/normal/optional, travel, options, booking link), bookings, budget lines, spare ideas, expenses, notes, activity log, revision.
 - Sharing lives on each trip (Share sheet: people, access, pending invites, leave). Settings cover, in order: preferences (appearance, time format, cities on the globe as dots or flags, home currency, home city), Claude (connector address, how to connect, connected apps, revoke), account (name, email, password), then sign out and delete account. Distances are always km; each trip keeps its own timezone, set when it is created.
-- Open decisions (not built yet): invitations by link; invite emails sent by tur itself (today the owner tells the person); Memory photos (needs a private storage bucket); Places wishlist and Kit templates. Walking legs are routed by FOSSGIS's public OSRM (stop coordinates only); transit legs stay Claude's estimates.
+- Open decisions (not built yet): invitations by link; invite emails sent by tur itself (today the owner tells the person); Places wishlist and Kit templates. Walking legs are routed by FOSSGIS's public OSRM (stop coordinates only); transit legs stay Claude's estimates.
 - English-only UI.
 
 ## Brand Commitments

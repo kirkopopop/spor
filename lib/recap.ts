@@ -1,6 +1,7 @@
 import type { MapPin, MapRoute } from "@/components/map/TripMap";
 import { plannedTotal } from "./format";
 import type { Day, Note, Stop, Trip } from "./types";
+import { journalPlaces } from "./journal";
 import type { Leg } from "./walkLegs";
 
 const isPlace = (s: Stop) => !s.journey;
@@ -16,23 +17,23 @@ const reachedOn = (day: Day) => (s: Stop) => isPlace(s) && (!recorded(day) || !!
  * ticked on are told from their plan, so a trip lived without the app isn't all "missed".
  */
 export function recap(trip: Trip, legs: Map<string, Leg>) {
-  const places = trip.days.flatMap((d) => d.stops.filter(isPlace));
+  const places = journalPlaces(trip);
   const visited = trip.days.flatMap((d) => d.stops.filter(reachedOn(d)));
   const recordedDays = trip.days.filter(recorded).length;
   const meters = visited.reduce((n, s) => n + (legs.get(s.id)?.meters ?? 0), 0);
   return {
     recordedDays,
     fromPlan: trip.days.length - recordedDays, // days told from the plan
-    visited: visited.length,
+    places,
+    visited: places.filter((p) => p.went).length,
     planned: places.length,
     walkedKm: Math.round(meters / 100) / 10,
     cities: new Set(trip.days.map((d) => d.city).filter(Boolean)).size,
     spent: (trip.expenses ?? []).reduce((n, e) => n + e.amount, 0),
     plannedSpend: plannedTotal(trip),
     missed: trip.days
-      .filter(recorded)
-      .map((day) => ({ day, stops: day.stops.filter((s) => isPlace(s) && !s.doneAt) }))
-      .filter((m) => m.stops.length),
+      .map((day) => ({ day, places: places.filter((p) => p.day === day && !p.went) }))
+      .filter((m) => m.places.length),
     journal: [...(trip.notes ?? [])].sort((a: Note, b: Note) => a.createdAt.localeCompare(b.createdAt)),
   };
 }

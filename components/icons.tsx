@@ -194,3 +194,19 @@ export const Mode = ({ mode, ...p }: P & { mode: TravelMode }) => (
     {MODE_PATHS[mode] ?? MODE_PATHS.walk}
   </Svg>
 );
+
+export const StarIcon = ({ size = 18, className = "", fill = 1 }: { size?: number; className?: string; fill?: number }) => (
+  // Filled from the left: 1 is whole, 0.5 half, 0 only the shape.
+  <span aria-hidden="true" className={`relative inline-block shrink-0 ${className}`} style={{ width: size, height: size }}>
+    {[1, fill].map((f, i) => (
+      <svg key={i} viewBox="0 0 24 24" width={size} height={size} fill="currentColor" className={`absolute inset-0 ${i ? "" : "text-line"}`} style={i ? { clipPath: `inset(0 ${(1 - f) * 100}% 0 0)` } : undefined}>
+        <path d="M12 2.6l2.9 5.9 6.5.95-4.7 4.6 1.1 6.45L12 17.45 6.2 20.5l1.1-6.45-4.7-4.6 6.5-.95L12 2.6z" />
+      </svg>
+    ))}
+  </span>
+);
+export const TrashIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M4.5 7h15M9.5 7V4.8h5V7M6.5 7l.8 12.2h9.4L17.5 7M10 10.8v5M14 10.8v5" />
+  </Svg>
+);
