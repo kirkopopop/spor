@@ -3,7 +3,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import * as z from "zod";
 import { rowsToTrip, TRIP_SELECT, type TripRow } from "@/lib/db";
-import { validateDays, validateStops, type TripContext } from "./validate";
+import { splitProblem, validateDays, validateExpenseEdits, validateStops, type TripContext } from "./validate";
 import airportRows from "@/assets/geo/airports.json";
 import { flightBetween, type Airport } from "@/lib/flights";
 
@@ -87,6 +87,15 @@ export function buildServer(sb: SupabaseClient, userId: string) {
   async function revisionOf(tripId: string) {
     const { data } = await sb.from("trips").select("revision").eq("id", tripId).single();
     return data?.revision as number | undefined;
+  }
+
+  /** The trip's people who have the app, by first name. */
+  async function accountsOf(tripId: string) {
+    const { data } = await sb.from("trip_members").select("user_id, profiles(display_name)").eq("trip_id", tripId);
+    return (data ?? []).map((m) => ({
+      id: m.user_id as string,
+      name: ((m.profiles as { display_name?: string } | null)?.display_name ?? "").trim().split(/\s+/)[0],
+    }));
   }
 
   const REVISION = z.number().int().describe("trip.revision from your latest get_trip; a stale one is refused");
@@ -421,18 +430,15 @@ export function buildServer(sb: SupabaseClient, userId: string) {
       const ctx = await context(trip_id, expected_revision);
       if (typeof ctx === "string") return fail([ctx]);
       const { data: trip } = await sb.from("trips").select("currency").eq("id", trip_id).single();
-      const { data: members } = await sb.from("trip_members").select("user_id, profiles(display_name)").eq("trip_id", trip_id);
-      const first = (s?: string | null) => (s ?? "").trim().split(/\s+/)[0];
-      const accounts = (members ?? []).map((m) => ({ id: m.user_id as string, name: first((m.profiles as { display_name?: string } | null)?.display_name) }));
+      const accounts = await accountsOf(trip_id);
       const me = accounts.find((a) => a.id === userId)?.name;
       const errors = expenses.flatMap((e) => {
         const out: string[] = [];
         if (!ctx.days.has(e.day)) out.push(`"${e.note}": ${e.day} is not one of the trip's days`);
         if (!e.payer && !me) out.push(`"${e.note}": say who paid`);
         if (e.split) {
-          const sum = Object.values(e.split.parts).reduce((n, v) => n + v, 0);
-          if (e.split.mode === "exact" && Math.abs(sum - e.amount) > 0.005) out.push(`"${e.note}": exact parts add up to ${sum}, not ${e.amount}`);
-          if (e.split.mode === "percent" && Math.abs(sum - 100) > 0.005) out.push(`"${e.note}": percentages add up to ${sum}, not 100`);
+          const problem = splitProblem(e.amount, e.split);
+          if (problem) out.push(`"${e.note}": ${problem}`);
         }
         return out;
       });
@@ -456,6 +462,66 @@ export function buildServer(sb: SupabaseClient, userId: string) {
       if (error) return fail([error.message]);
       await log(trip_id, "claude.log_expenses", { expenses: rows.map((r) => ({ note: r.note, amount: r.amount, currency: r.currency })) });
       return ok({ saved: rows.length, revision: await revisionOf(trip_id) });
+    },
+  );
+
+  server.registerTool(
+    "update_expenses",
+    {
+      title: "Edit expenses",
+      description:
+        "Change expenses already logged, by id (from get_trip). Give only the fields that change; the rest stay as they are. Use this to correct an expense, never log_expenses again, which would count it twice. Changing the amount of an expense split by exact amounts needs its new split too. Only change what the travellers asked for.",
+      inputSchema: {
+        trip_id: z.string().uuid(),
+        expected_revision: REVISION,
+        expenses: z
+          .array(
+            z.object({
+              id: z.string().uuid().describe("The expense's id, from get_trip"),
+              amount: z.number().positive().max(9999999).optional(),
+              currency: z.string().regex(/^[A-Z]{3}$/).optional(),
+              category: z.enum(["food", "drinks", "transport", "tickets", "stay", "shopping", "other"]).optional(),
+              note: z.string().min(1).max(200).optional().describe("What it was"),
+              payer: z.string().min(1).max(60).optional().describe("Who paid, by first name"),
+              day: DATE.optional(),
+              split: z
+                .object({ mode: z.enum(["equal", "exact", "percent", "shares"]), parts: z.record(z.string().min(1), z.number().positive()) })
+                .optional()
+                .describe("Replaces the whole split; same shape as in log_expenses"),
+            }),
+          )
+          .min(1),
+      },
+    },
+    async ({ trip_id, expected_revision, expenses }) => {
+      const ctx = await context(trip_id, expected_revision);
+      if (typeof ctx === "string") return fail([ctx]);
+      const { data, error } = await sb.from("expenses").select("id, note, amount, split").eq("trip_id", trip_id);
+      if (error) return fail([error.message]);
+      const stored = new Map((data ?? []).map((e) => [e.id as string, { ...e, amount: Number(e.amount) }]));
+      const { rows, errors } = validateExpenseEdits(expenses, stored, ctx);
+      if (errors.length) return fail(errors);
+      const accounts = rows.some((r) => r.patch.payer) ? await accountsOf(trip_id) : [];
+      const saved: { id: string; note: string | null; was: number; amount: number }[] = [];
+      for (const { id, before, patch } of rows) {
+        const paid = patch.payer ? { paid_by: accounts.find((a) => a.name.toLowerCase() === patch.payer!.toLowerCase())?.id ?? null } : {};
+        const { data: after, error: failed } = await sb
+          .from("expenses")
+          .update({ ...patch, ...paid })
+          .eq("id", id)
+          .eq("trip_id", trip_id)
+          .select("id, note, amount")
+          .maybeSingle();
+        if (failed || !after) {
+          const why = `"${before.note ?? id}": ${failed?.message ?? "you can only view this trip"}`;
+          if (!saved.length) return fail([why]);
+          await log(trip_id, "claude.update_expenses", { expenses: saved });
+          return ok({ saved, stopped_at: why, revision: await revisionOf(trip_id) });
+        }
+        saved.push({ id, note: after.note, was: before.amount, amount: Number(after.amount) });
+      }
+      await log(trip_id, "claude.update_expenses", { expenses: saved });
+      return ok({ saved, revision: await revisionOf(trip_id) });
     },
   );
 

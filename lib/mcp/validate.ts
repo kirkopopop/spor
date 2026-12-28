@@ -108,3 +108,53 @@ export function validateDays(days: DayInput[], ctx: TripContext) {
   }
   return { rows, errors };
 }
+
+export type SplitInput = { mode: "equal" | "exact" | "percent" | "shares"; parts: Record<string, number> };
+
+/** What's wrong with a split of this amount, if anything: exact parts and percentages have to add up. */
+export function splitProblem(amount: number, split: SplitInput): string | undefined {
+  const sum = Math.round(Object.values(split.parts).reduce((n, v) => n + v, 0) * 100) / 100;
+  if (!Object.keys(split.parts).length) return "the split names nobody";
+  if (split.mode === "exact" && Math.abs(sum - amount) > 0.005) return `exact parts add up to ${sum}, not ${amount}`;
+  if (split.mode === "percent" && Math.abs(sum - 100) > 0.005) return `percentages add up to ${sum}, not 100`;
+}
+
+export type ExpenseEdit = {
+  id: string;
+  amount?: number;
+  currency?: string;
+  category?: string;
+  note?: string;
+  payer?: string;
+  day?: string;
+  split?: SplitInput;
+};
+export type StoredExpense = { id: string; note: string | null; amount: number; split: unknown };
+
+/** Edits to logged expenses, as the columns to change; what an edit doesn't name stays as it is. */
+export function validateExpenseEdits(edits: ExpenseEdit[], stored: Map<string, StoredExpense>, ctx: TripContext) {
+  const errors: string[] = [];
+  const rows: { id: string; before: StoredExpense; patch: Omit<ExpenseEdit, "id"> }[] = [];
+  const seen = new Set<string>();
+  for (const { id, ...edit } of edits) {
+    const before = stored.get(id);
+    if (!before) {
+      errors.push(`expense ${id} is not in this trip; ids are in get_trip`);
+      continue;
+    }
+    const name = before.note || id;
+    const patch = Object.fromEntries(Object.entries(edit).filter(([, v]) => v !== undefined)) as Omit<ExpenseEdit, "id">;
+    const problems: string[] = [];
+    if (seen.has(id)) problems.push("is in the list twice; put all its changes in one");
+    seen.add(id);
+    if (!Object.keys(patch).length) problems.push("nothing to change");
+    if (patch.day && !ctx.days.has(patch.day)) problems.push(`${patch.day} is not one of the trip's days`);
+    const kept = before.split as SplitInput | null;
+    const split = patch.split ?? (kept && "mode" in kept ? kept : undefined);
+    const problem = split && (patch.split || patch.amount != null) ? splitProblem(patch.amount ?? before.amount, split) : undefined;
+    if (problem) problems.push(patch.split ? problem : `${problem}; give the new split too`);
+    if (problems.length) errors.push(...problems.map((p) => `"${name}": ${p}`));
+    else rows.push({ id, before, patch });
+  }
+  return { rows, errors };
+}

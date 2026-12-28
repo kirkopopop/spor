@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DAY_TITLE_MAX, validateDays, validateStops, type TripContext } from "./validate";
+import { DAY_TITLE_MAX, validateDays, validateExpenseEdits, validateStops, type TripContext } from "./validate";
 
 const ctx: TripContext = {
   tripId: "t1",
@@ -72,5 +72,33 @@ describe("validateDays", () => {
       expect.stringContaining("2026-12-20 is outside the trip (2026-12-21 to 2026-12-25)"),
       expect.stringContaining(`title is over ${DAY_TITLE_MAX} characters`),
     ]);
+  });
+});
+
+describe("validateExpenseEdits", () => {
+  const stored = new Map([
+    ["e1", { id: "e1", note: "Ski rental", amount: 114, split: { mode: "equal", parts: { Kirill: 1 } } }],
+    ["e2", { id: "e2", note: "Dinner", amount: 60, split: { mode: "exact", parts: { Kirill: 40, Tanya: 20 } } }],
+    ["e3", { id: "e3", note: null, amount: 10, split: { kind: "even" } }],
+  ]);
+  const check = (e: Parameters<typeof validateExpenseEdits>[0]) => validateExpenseEdits(e, stored, ctx);
+
+  it("changes only the fields given", () => {
+    const { rows, errors } = check([{ id: "e1", amount: 114.8 }, { id: "e3", note: "Café", day: "2026-12-22" }]);
+    expect(errors).toEqual([]);
+    expect(rows.map((r) => r.patch)).toEqual([{ amount: 114.8 }, { note: "Café", day: "2026-12-22" }]);
+  });
+
+  it("wants a new split when exact amounts no longer add up", () => {
+    expect(check([{ id: "e2", amount: 60.2 }]).errors[0]).toMatch(/"Dinner": exact parts add up to 60, not 60.2; give the new split too/);
+    expect(check([{ id: "e2", amount: 60.2, split: { mode: "exact", parts: { Kirill: 40.1, Tanya: 20.1 } } }]).errors).toEqual([]);
+    expect(check([{ id: "e2", note: "Supper" }]).errors).toEqual([]);
+  });
+
+  it("refuses an unknown expense, a day off the trip, the same one twice and an empty edit", () => {
+    expect(check([{ id: "nope", amount: 1 }]).errors).toHaveLength(1);
+    expect(check([{ id: "e1", day: "2027-01-01" }]).errors).toHaveLength(1);
+    expect(check([{ id: "e1", amount: 1 }, { id: "e1", note: "x" }]).errors).toHaveLength(1);
+    expect(check([{ id: "e1" }]).errors).toHaveLength(1);
   });
 });
