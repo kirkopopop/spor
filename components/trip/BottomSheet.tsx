@@ -42,6 +42,7 @@ export function BottomSheet({
   const wide = useWide();
   const [drag, setDrag] = useState<number | null>(null); // live height while dragging
   const start = useRef<{ y: number; h: number; t: number; moved?: boolean } | null>(null);
+  const dragged = useRef(false); // a drag that ends over a button isn't a click on it
   // Scrolled into the content, the header folds to its title and tabs (see group-data-folded in it).
   const [folded, setFolded] = useState(false);
   const onScroll = (e: React.UIEvent<HTMLDivElement>) => {
@@ -64,6 +65,7 @@ export function BottomSheet({
 
   const onDown = (e: React.PointerEvent) => {
     if (wide) return;
+    dragged.current = false;
     start.current = { y: e.clientY, h: height, t: e.timeStamp };
   };
   const onMove = (e: React.PointerEvent) => {
@@ -73,6 +75,7 @@ export function BottomSheet({
       if (Math.abs(e.clientY - start.current.y) < 5) return;
       (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
       start.current.moved = true;
+      dragged.current = true;
     }
     const h = Math.min(vh * 0.95, Math.max(vh * 0.18, start.current.h + (start.current.y - e.clientY)));
     setDrag(h);
@@ -118,6 +121,12 @@ export function BottomSheet({
         onPointerMove={onMove}
         onPointerUp={onUp}
         onPointerCancel={onUp}
+        onClickCapture={(e) => {
+          if (!dragged.current) return;
+          dragged.current = false;
+          e.preventDefault();
+          e.stopPropagation();
+        }}
         className="shrink-0 cursor-grab touch-none select-none px-5 pt-2 active:cursor-grabbing"
       >
         <button
