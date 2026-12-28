@@ -33,7 +33,8 @@ export function tripClock(trip: Pick<Trip, "timezone" | "startDate" | "endDate">
 export const minutesUntil = (time: string, now: string) => dayMinute(time) - dayMinute(now);
 
 /** The Now/Next card: where you are, what's next, the next fixed time after that, and what's behind you. */
-export function nowNext(stops: Stop[], now: string) {
+export function nowNext(all: Stop[], now: string) {
+  const stops = all.filter((s) => !s.skippedAt);
   const t = dayMinute(now);
   const nextIndex = stops.findIndex((s) => dayMinute(s.time) > t);
   const cut = nextIndex === -1 ? stops.length : nextIndex;
@@ -51,7 +52,8 @@ export const LAST_STOP_MIN = 90;
  * the last stop while you're at it, or done for today (after the last stop, or once it's ticked).
  */
 export type DayStatus = "empty" | "next" | "last" | "done";
-export function dayStatus(stops: Stop[], now: string): DayStatus {
+export function dayStatus(all: Stop[], now: string): DayStatus {
+  const stops = all.filter((s) => !s.skippedAt);
   if (stops.length === 0) return "empty";
   const { current, next } = nowNext(stops, now);
   if (next) return "next";

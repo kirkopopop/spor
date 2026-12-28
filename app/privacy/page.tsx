@@ -27,7 +27,7 @@ export default function Privacy() {
       </Section>
 
       <Section title="Who can see it">
-        Your trips are private until you share them. People you share a trip with see that trip, its notes, expenses, photos and ratings, and
+        Your trips are private until you share them. People you share a trip with see that trip, its notes, photos and ratings (its expenses too, unless you only let them view), and
         your name. Photos lose their location before they leave your phone. Your flights and places are visible only to you, except a flight someone logged for you on a shared trip, which they
         can also see. If you connect Claude to tur, Claude reads and changes your trips on your behalf, with your permission.
       </Section>

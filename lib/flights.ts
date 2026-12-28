@@ -1,5 +1,5 @@
 import { destinationOf } from "./destination";
-import { samePerson, type Place } from "./places";
+import { isOnTrip, type Person, type Place } from "./places";
 import type { Trip } from "./types";
 
 /** One flight one person took. Distance and countries are worked out from the airports when it's logged. */
@@ -105,7 +105,6 @@ export type Stats = {
 };
 
 const ended = (t: Trip, today: string) => t.stage === "memory" || (!!t.endDate && t.endDate < today);
-const onTrip = (t: Trip, name?: string) => !name || t.people.some((p) => samePerson(p, name));
 
 /**
  * One person's travel, overall or in one year. Overall countries are everything they've been (the
@@ -116,11 +115,11 @@ export function travelStats(opts: {
   flights: Flight[]; // this person's
   trips: Trip[];
   today: string;
-  personName?: string;
+  person?: Person;
   beenCountries: Set<string>;
   year?: string;
 }): Stats {
-  const { trips, today, personName, beenCountries, year } = opts;
+  const { trips, today, person, beenCountries, year } = opts;
   const flights = opts.flights.filter((f) => f.date <= today && (!year || f.date.startsWith(year)));
   let codes = [...beenCountries];
   if (year) {
@@ -129,7 +128,7 @@ export function travelStats(opts: {
     const set = new Set<string>();
     for (const t of trips) {
       const c = destinationOf(t).country;
-      if (c && t.startDate.startsWith(year) && ended(t, today) && onTrip(t, personName)) set.add(c);
+      if (c && t.startDate.startsWith(year) && ended(t, today) && isOnTrip(t, person)) set.add(c);
     }
     for (const f of flights) if (!through.has(f.id)) set.add(f.toCountry);
     if (home) set.delete(home);
@@ -165,9 +164,9 @@ export function airlineCounts(flights: Flight[]): [string, number][] {
 }
 
 /** Years with something to show, newest first: flights flown and ended trips. */
-export function travelYears(flights: Flight[], trips: Trip[], today: string, personName?: string): string[] {
+export function travelYears(flights: Flight[], trips: Trip[], today: string, person?: Person): string[] {
   const ys = new Set(flights.filter((f) => f.date <= today).map((f) => f.date.slice(0, 4)));
-  for (const t of trips) if (t.startDate && ended(t, today) && onTrip(t, personName)) ys.add(t.startDate.slice(0, 4));
+  for (const t of trips) if (t.startDate && ended(t, today) && isOnTrip(t, person)) ys.add(t.startDate.slice(0, 4));
   return [...ys].sort().reverse();
 }
 

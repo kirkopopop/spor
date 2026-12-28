@@ -74,7 +74,7 @@ export function TravelSheet({
   range: string; // "all" or a year: Overview's own, so closing the sheet leaves both on the same one
   onRange: (r: string) => void;
 }) {
-  const { me, people, companions, trips, beenOf, flightsOf, nameOf } = travel;
+  const { me, people, companions, trips, beenOf, flightsOf, nameOf, person: self } = travel;
   const [person, setPerson] = useState(me ?? "");
   const [editing, setEditing] = useState<Flight | "new">();
   const [airports, setAirports] = useState<Map<string, Airport>>();
@@ -88,11 +88,10 @@ export function TravelSheet({
 
   const flights = flightsOf(person);
   const been = beenOf(person);
-  const name = nameOf(person);
-  const years = useMemo(() => travelYears(flights, trips, today, name), [flights, trips, today, name]);
+  const years = useMemo(() => travelYears(flights, trips, today, self), [flights, trips, today, self]);
   const shownRange = range === ALL || years.includes(range) ? range : ALL; // a year can vanish with its last flight
   const year = shownRange === ALL ? undefined : shownRange;
-  const stats = travelStats({ flights, trips, today, personName: name, beenCountries: been.countries, year });
+  const stats = travelStats({ flights, trips, today, person: self, beenCountries: been.countries, year });
   const homeCity = usePrefs().home;
   const homeAt = useMemo(() => homePoint(homeCity, flights, airports), [homeCity, flights, airports]);
   const shown = useMemo(() => [...(year ? flights.filter((f) => f.date.startsWith(year)) : flights)].sort((a, b) => b.date.localeCompare(a.date)), [flights, year]);

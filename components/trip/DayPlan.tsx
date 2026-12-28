@@ -3,30 +3,41 @@
 import { useState } from "react";
 import type { Booking, Day, Stop, Trip } from "@/lib/types";
 import { clockTime, dayTab, leaveBy, MODE_LABEL, showTime, travelMinutes } from "@/lib/format";
-import { ChatIcon, Check, Chevron, Mode, Plus, RainIcon } from "../icons";
+import { Check, Chevron, Mode, NoteIcon, Plus, RainIcon } from "../icons";
 import { NoteItem } from "../TripTabs";
+import { usePrefs } from "@/lib/store";
+import { openItems } from "@/lib/tripView";
+import { WholeTrip } from "./WholeTrip";
 
-/** The Plan tab: day pills, then the day as numbered stops matching the map's pins. */
+/** The Plan tab: the whole trip or one day, picked in the pills; a day is numbered stops matching the map's pins. */
 export function DayPlan({
   trip,
   day,
+  whole,
   numbers,
   selectedId,
   onDay,
+  onWhole,
   onOpen,
   onAdd,
+  onNote,
   onRain,
 }: {
   trip: Trip;
   day?: Day;
+  whole?: boolean; // the Trip pill: every day at once
   numbers: Map<string, number>;
   selectedId?: string;
   onDay: (d: Day) => void;
+  onWhole: () => void;
   onOpen: (stopId: string) => void;
   onAdd?: () => void; // absent when you can only view the trip
+  onNote?: () => void;
   onRain: () => void;
 }) {
   const bookings = new Map(trip.bookings.map((b) => [b.id, b]));
+  const { toBook, picks } = openItems(trip);
+  const open = toBook.length + picks.length;
   const dayNotes = (trip.notes ?? []).filter((n) => n.dayId === day?.id);
 
   // A container, not the viewport, decides the row shape: the same list is a phone sheet or a laptop panel.
@@ -34,71 +45,60 @@ export function DayPlan({
     <div className="@container pb-6">
       {trip.days.length > 0 && (
         <div className="sticky top-0 z-10 bg-card/95 px-5 pt-1 pb-3 backdrop-blur" role="tablist" aria-label="Days">
-          <div className="-mx-1 flex gap-2 overflow-x-auto px-1 [scrollbar-width:none]">
-            {trip.days.map((d) => {
-              const on = d.id === day?.id;
-              return (
-                <button
-                  key={d.id}
-                  role="tab"
-                  aria-selected={on}
-                  onClick={() => onDay(d)}
-                  className={`press flex shrink-0 flex-col items-start rounded-2xl px-3.5 py-2 text-left ${on ? "bg-ink text-on-ink" : "bg-soft text-ink"}`}
-                >
-                  <span className="text-[14px] font-semibold">{dayTab(d.date)}</span>
-                  <span className={`max-w-28 truncate text-[12px] ${on ? "text-on-ink/80" : "text-ink-2"}`}>{shortPlace(d.place) || "—"}</span>
-                </button>
-              );
-            })}
+          <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 [scrollbar-width:none]">
+            <DayPill on={!!whole} onClick={onWhole}>
+              Trip
+              {open > 0 && <span aria-label={`${open} still open`} className={`ml-1.5 ${whole ? "" : "text-fixed"}`}>{open}</span>}
+            </DayPill>
+            {trip.days.map((d) => (
+              <DayPill key={d.id} on={!whole && d.id === day?.id} onClick={() => onDay(d)}>
+                {dayTab(d.date)}
+              </DayPill>
+            ))}
           </div>
         </div>
       )}
 
-      {day ? (
+      {whole ? (
+        <WholeTrip trip={trip} onDay={onDay} onOpen={onOpen} />
+      ) : day ? (
         <div className="px-5">
           <div className="flex items-start justify-between gap-3">
-            <h3 className="text-[20px] leading-snug font-bold tracking-[-0.02em] text-balance">{day.title || dayTab(day.date)}</h3>
-          </div>
-          <div className="mt-2.5 flex flex-wrap gap-2">
+            <h3 className="py-1 text-[19px] leading-snug font-bold tracking-[-0.02em] text-balance">{day.title || dayTab(day.date)}</h3>
             {day.rain.length > 0 && (
-              <button onClick={onRain} className="press inline-flex items-center gap-1.5 rounded-full bg-soft px-3 py-1.5 text-[14px] text-ink-2">
-                <RainIcon size={16} />
-                If it rains
+              <button onClick={onRain} aria-label="If it rains" className="hit press flex size-9 shrink-0 items-center justify-center rounded-full bg-soft text-ink-2">
+                <RainIcon size={18} />
               </button>
             )}
-            <a
-              href={`https://claude.ai/new?q=${encodeURIComponent(`In tur, look at ${trip.name} on ${dayTab(day.date)} (${day.date}${day.title ? `, "${day.title}"` : ""}). `)}`}
-              target="_blank"
-              rel="noreferrer"
-              className="press inline-flex items-center gap-1.5 rounded-full bg-soft px-3 py-1.5 text-[14px] text-ink-2"
-            >
-              <ChatIcon size={16} />
-              Ask Claude
-            </a>
           </div>
 
           {day.stops.length === 0 ? (
             <p className="mt-6 text-[15px] text-muted">None yet.</p>
           ) : (
-            <ol className="mt-4 @min-[560px]:mt-3 @min-[560px]:divide-y @min-[560px]:divide-divider">
+            <ol className="mt-1">
               {day.stops.map((s, i) => (
                 <li key={s.id}>
-                  {s.go && (
-                    <div className="@min-[560px]:hidden">
-                      <TravelLine stop={s} first={i === 0} />
-                    </div>
-                  )}
                   <StopRow stop={s} n={numbers.get(s.id) ?? i + 1} booking={s.bookingId ? bookings.get(s.bookingId) : undefined} selected={s.id === selectedId} onOpen={onOpen} />
                 </li>
               ))}
             </ol>
           )}
 
-          {onAdd && (
-            <button onClick={onAdd} className="press mt-3 inline-flex items-center gap-1.5 py-2 text-[15px] font-medium text-accent">
-              <Plus size={17} />
-              Add stop
-            </button>
+          {(onAdd || onNote) && (
+            <div className="mt-2 flex gap-6 text-[15px] font-medium text-accent">
+              {onAdd && (
+                <button onClick={onAdd} className="press inline-flex min-h-11 items-center gap-1.5">
+                  <Plus size={17} />
+                  Add stop
+                </button>
+              )}
+              {onNote && (
+                <button onClick={onNote} className="press inline-flex min-h-11 items-center gap-1.5">
+                  <NoteIcon size={16} />
+                  Add note
+                </button>
+              )}
+            </div>
           )}
 
           {dayNotes.length > 0 && (
@@ -118,7 +118,13 @@ export function DayPlan({
   );
 }
 
-const shortPlace = (p: string) => p.split("→").at(-1)!.trim();
+function DayPill({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button role="tab" aria-selected={on} onClick={onClick} className={`hit press h-9 shrink-0 rounded-full px-3.5 text-[14px] font-semibold ${on ? "bg-ink text-on-ink" : "bg-soft text-ink"}`}>
+      {children}
+    </button>
+  );
+}
 
 function StopRow({
   stop,
@@ -137,71 +143,47 @@ function StopRow({
   const optional = stop.kind === "optional";
   const picked = stop.options?.find((o) => o.id === stop.pickedOptionId);
   const leave = stop.go && fixed ? leaveBy(stop) : undefined;
-  const status = booking?.status === "to_book" || stop.pickOne;
+  const skipped = !!stop.skippedAt;
+  const wideClock = usePrefs().timeFormat === "12h";
+  // One quiet line under the name, only when there's something to say: how to get here, what's open.
+  const under = [
+    stop.go && (
+      <span key="go" className="inline-flex items-center gap-1">
+        <Mode mode={stop.go.mode} size={14} aria-label={MODE_LABEL[stop.go.mode] ?? stop.go.mode} />
+        {stop.go.est ? "~" : ""}
+        {travelMinutes(stop.go.min)}
+        {leave && <span className="font-medium text-fixed">· leave {clockTime(leave)}</span>}
+      </span>
+    ),
+    booking?.status === "to_book" && <span key="book" className="font-semibold text-fixed">To book</span>,
+    stop.pickOne && (picked ? <span key="pick" className="text-ink-2">{picked.name}</span> : <span key="pick" className="font-semibold text-accent">Pick one</span>),
+  ].filter(Boolean);
   return (
     <button
       onClick={() => onOpen(stop.id)}
       aria-current={selected || undefined}
-      className={`press -mx-2 flex w-[calc(100%+16px)] items-center gap-3.5 rounded-xl px-2 py-2.5 text-left transition-colors @min-[560px]:gap-3 @min-[560px]:py-2 ${
-        selected ? "bg-accent-soft" : "@min-[560px]:hover:bg-bg"
-      }`}
+      className={`press -mx-2 flex min-h-12 w-[calc(100%+16px)] items-start gap-2.5 rounded-xl px-2 py-1.5 text-left transition-colors ${selected ? "bg-accent-soft" : "@min-[560px]:hover:bg-bg"} ${skipped ? "opacity-55" : ""}`}
     >
-      {/* Wide: time leads the row, like an itinerary. */}
-      <span className={`tnum hidden w-12 shrink-0 text-[14px] @min-[560px]:block ${fixed ? "font-semibold text-fixed" : "text-ink-2"}`}>
-        {showTime(stop)}
-      </span>
+      <span className={`tnum ${wideClock ? "w-[70px]" : "w-[50px]"} shrink-0 pt-[3px] text-[14px] whitespace-nowrap ${fixed ? "font-semibold text-fixed" : "text-ink-2"}`}>{showTime(stop)}</span>
       <span
-        className={`tnum flex size-7 shrink-0 items-center justify-center rounded-full text-[13px] font-semibold ${
+        className={`tnum flex size-[26px] shrink-0 items-center justify-center rounded-full text-[12px] font-semibold ${
           stop.doneAt ? "bg-ok text-on-fill" : fixed ? "bg-fixed-soft text-fixed" : "bg-accent-soft text-accent-ink"
-        } ${optional && !stop.doneAt ? "outline-[1.5px] outline-dashed outline-faint bg-card text-muted" : ""}`}
+        } ${optional && !stop.doneAt ? "bg-card text-muted outline-[1.5px] outline-faint outline-dashed" : ""}`}
       >
-        {stop.doneAt ? <Check size={14} /> : n}
+        {stop.doneAt ? <Check size={13} /> : n}
       </span>
       <span className="min-w-0 flex-1">
-        <span className={`block text-[16px] leading-snug ${optional ? "text-muted" : "text-ink"}`}>
+        <span className={`block pt-0.5 text-[16px] leading-snug ${optional ? "text-muted" : "text-ink"} ${skipped ? "line-through" : ""}`}>
           {stop.name}
           {booking?.status === "booked" && <Check size={15} className="ml-1.5 inline-block align-[-2px] text-ok" aria-label="Booked" />}
         </span>
-        <span className={`tnum mt-0.5 block text-[14px] ${status ? "" : "@min-[560px]:hidden"}`}>
-          <span className={`@min-[560px]:hidden ${fixed ? "font-semibold text-fixed" : "text-muted"}`}>{showTime(stop)}</span>
-          {booking?.status === "to_book" && <span className="ml-2 font-semibold text-fixed @min-[560px]:ml-0">To book</span>}
-          {stop.pickOne &&
-            (picked ? (
-              <span className="ml-2 text-ink-2 @min-[560px]:ml-0">{picked.name}</span>
-            ) : (
-              <span className="ml-2 font-semibold text-accent @min-[560px]:ml-0">Pick one</span>
-            ))}
-        </span>
+        {skipped ? (
+          <span className="block text-[13px] text-muted">Skipped</span>
+        ) : (
+          under.length > 0 && <span className="tnum mt-0.5 flex flex-wrap items-center gap-x-2.5 text-[13px] text-muted">{under}</span>
+        )}
       </span>
-      {/* Wide: how you get here, in its own column instead of a line between rows. */}
-      {stop.go && (
-        <span className="tnum hidden shrink-0 items-center gap-1.5 text-[13px] text-muted @min-[560px]:flex">
-          <Mode mode={stop.go.mode} size={15} />
-          {stop.go.est ? "~" : ""}
-          {travelMinutes(stop.go.min)}
-          {leave && <span className="font-medium text-fixed">· leave {clockTime(leave)}</span>}
-        </span>
-      )}
     </button>
-  );
-}
-
-/** One quiet line between stops; leave-by only before a fixed stop. */
-function TravelLine({ stop, first }: { stop: Stop; first: boolean }) {
-  const go = stop.go!;
-  const leave = stop.kind === "fixed" ? leaveBy(stop) : undefined;
-  return (
-    <div className={`flex items-center gap-2 pl-[11px] text-[13px] text-muted ${first ? "" : ""}`}>
-      <span className="flex h-5 w-[5px] justify-center">
-        <span className="h-full w-[2px] rounded-full bg-divider" />
-      </span>
-      <Mode mode={go.mode} size={15} className="ml-2.5" />
-      <span className="tnum">
-        {MODE_LABEL[go.mode] ?? go.mode} · {go.est ? "~" : ""}
-        {travelMinutes(go.min)}
-        {leave && <span className="font-medium text-fixed"> · leave by {clockTime(leave)}</span>}
-      </span>
-    </div>
   );
 }
 

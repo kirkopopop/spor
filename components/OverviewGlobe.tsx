@@ -45,7 +45,7 @@ export function OverviewGlobe({
   next: React.ReactNode;
 }) {
   const prefs = usePrefs();
-  const { me, rows, beenOf, flightsOf, nameOf, trips: allTrips } = travel;
+  const { me, rows, beenOf, flightsOf, person, trips: allTrips } = travel;
   const ahead = scope === "ahead";
   const year = scopeYear(scope);
   const mine = beenOf(me);
@@ -74,8 +74,8 @@ export function OverviewGlobe({
   }, [needAirports]);
 
   const stats = useMemo(
-    () => travelStats({ flights: myFlights, trips: allTrips, today, personName: nameOf(me), beenCountries: mine.countries, year }),
-    [myFlights, allTrips, today, nameOf, me, mine, year],
+    () => travelStats({ flights: myFlights, trips: allTrips, today, person, beenCountries: mine.countries, year }),
+    [myFlights, allTrips, today, person, mine, year],
   );
 
   const pins = useMemo<GlobePin[]>(
@@ -93,13 +93,13 @@ export function OverviewGlobe({
   const flown = useMemo(() => (airports ? flightRoutes(scopeFlights(myFlights, scope, today), airports) : []), [airports, myFlights, scope, today]);
   const been = useMemo<GlobeBeen | undefined>(() => {
     if (ahead || layer === "flights") return undefined;
-    const cities = year ? tripPlaces(trips, today, nameOf(me)).filter((p) => p.kind === "city") : mine.cities;
+    const cities = year ? tripPlaces(trips, today, person).filter((p) => p.kind === "city") : mine.cities;
     return {
       shading: Object.fromEntries(stats.countryCodes.map((c) => [c, 1])),
       people: 1,
       cities: cities.filter((c): c is Place & { lat: number; lng: number } => c.lat != null && c.lng != null),
     };
-  }, [ahead, layer, year, trips, today, nameOf, me, mine, stats]);
+  }, [ahead, layer, year, trips, today, person, mine, stats]);
 
   // Ahead faces the next trip; the past, the middle of where you went.
   const focus = useMemo(() => {
@@ -120,7 +120,7 @@ export function OverviewGlobe({
   const logging = scope === "all" && layer === "countries";
   const askedRows = asked ? rows.filter((r) => r.userId === me && r.country === asked.iso) : [];
   const counted = asked
-    ? [...tripPlaces(allTrips, today, nameOf(me)), ...flightPlaces(scopeFlights(myFlights, "all", today))].filter((p) => p.country === asked.iso)
+    ? [...tripPlaces(allTrips, today, person), ...flightPlaces(scopeFlights(myFlights, "all", today))].filter((p) => p.country === asked.iso)
     : [];
   const askedCities = askedRows.filter((r) => r.kind === "city").map((r) => r.name);
   const why = !asked

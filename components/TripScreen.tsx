@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { editStop, useCanEdit, useTrip } from "@/lib/store";
+import { editStop, useCanEdit, useCanJoinIn, usePeople, useTrip } from "@/lib/store";
 import { useUrlParam } from "@/lib/useUrlParam";
-import { dateRange, todayIn, toBookCount } from "@/lib/format";
+import { dateRange, dayTab, todayIn } from "@/lib/format";
+import { canSeeMoney, hasSharing } from "@/lib/access";
 import { nowNext, tripClock } from "@/lib/live";
 import { dayPins, dayRoutes } from "@/lib/tripView";
 import { recapMap } from "@/lib/recap";
@@ -18,10 +19,13 @@ import { DayPlan } from "./trip/DayPlan";
 import { Recap } from "./trip/Recap";
 import { LiveView } from "./LiveView";
 import { StopDetail } from "./StopDetail";
-import { BookTab, MoneyTab, NotesTab } from "./TripTabs";
+import { MoneyTab } from "./TripTabs";
 import { Sheet } from "./Sheet";
-import { StopForm } from "./Forms";
-import { Back, MoreIcon, PeopleIcon } from "./icons";
+import { BookingForm, NoteForm, StopForm } from "./Forms";
+import { MoveSheet } from "./trip/MoveSheet";
+import { ChangesSheet, News, useChanges } from "./trip/Changes";
+import { WhoAreYou } from "./WhoAreYou";
+import { Back, ChatIcon, MoreIcon, PeopleIcon } from "./icons";
 import { TripEditForm, TripMenu } from "./TripMenu";
 import { EditToast } from "./EditToast";
 import { ShareSheet } from "./ShareSheet";
@@ -30,10 +34,17 @@ import { destinationOf, tripPlace } from "@/lib/destination";
 
 const CARD_W = 380; // the stop card over the map on wide screens
 
-export type Tab = "today" | "memory" | "plan" | "book" | "money" | "notes";
-const LABEL: Record<Tab, string> = { today: "Today", memory: "Memory", plan: "Plan", book: "Bookings", money: "Money", notes: "Notes" };
-type Modal = { kind: "stop-form"; stopId?: string } | { kind: "rain" } | { kind: "share" } | { kind: "menu" } | { kind: "edit" };
-const MODAL_LABEL: Record<Modal["kind"], string> = { "stop-form": "Stop", rain: "If it rains", share: "Share trip", menu: "Trip options", edit: "Edit trip" };
+export type Tab = "today" | "memory" | "plan" | "money";
+const WHOLE = "all"; // ?day=all: the whole trip on one page
+const LABEL: Record<Tab, string> = { today: "Today", memory: "Memory", plan: "Plan", money: "Money" };
+type Modal =
+  | { kind: "stop-form"; stopId?: string }
+  | { kind: "move"; stopId: string }
+  | { kind: "booking"; bookingId: string }
+  | { kind: "note" }
+  | { kind: "changes" }
+  | { kind: "rain" } | { kind: "share" } | { kind: "menu" } | { kind: "edit" };
+const MODAL_LABEL: Record<Modal["kind"], string> = { "stop-form": "Stop", move: "Move", booking: "Booking", note: "Note", changes: "Changes", rain: "If it rains", share: "Share trip", menu: "Trip options", edit: "Edit trip" };
 
 /** A trip: the map on top, the plan in a sheet over it. Tab, day and open stop live in the address. */
 export function TripScreen() {
@@ -49,17 +60,19 @@ export function TripScreen() {
   const onHeight = useCallback((px: number) => setSheetPx(px), []);
   const wide = useWide();
   const canEdit = useCanEdit(trip);
+  const canJoin = useCanJoinIn(trip);
+  const { me } = usePeople();
+  const changes = useChanges(trip);
 
   const clock = trip ? tripClock(trip, new Date(), preview) : undefined;
   const today = trip ? todayIn(trip.timezone) : "";
   const live = !!trip && (trip.stage === "live" || !!clock?.during);
   const past = !!trip && !live && (trip.stage === "memory" || (!!trip.endDate && trip.endDate < today));
-  const tabs: Tab[] = live
-    ? ["today", "plan", "book", "money", "notes"]
-    : past
-      ? ["memory", "plan", "book", "money", "notes"]
-      : ["plan", "book", "money", "notes"];
-  const tab: Tab = tabs.includes(tabParam as Tab) ? (tabParam as Tab) : tabs[0];
+  const showMoney = canSeeMoney(trip, me);
+  const tabs: Tab[] = [...(live ? ["today" as const] : past ? ["memory" as const] : []), "plan", ...(showMoney ? ["money" as const] : [])];
+  // Bookings and Notes were tabs of their own; links to them now open the whole trip, which holds both.
+  const moved = tabParam === "book" || tabParam === "notes";
+  const tab: Tab = moved ? "plan" : tabs.includes(tabParam as Tab) ? (tabParam as Tab) : tabs[0];
 
   const rawStops = trip?.days.flatMap((d) => d.stops) ?? [];
   const stopDay = stopParam ? trip?.days.find((d) => d.stops.some((s) => s.id === stopParam)) : undefined;
@@ -73,7 +86,9 @@ export function TripScreen() {
 
   // Real walking paths and times: for the shown day, or the whole trip in Memory.
   const memory = tab === "memory" && !stopParam;
-  const legDays = useMemo(() => (memory ? (trip?.days ?? []) : [rawDay]), [memory, trip, rawDay]);
+  const whole = tab === "plan" && !stopParam && (moved || dayParam === WHOLE);
+  const everyDay = memory || whole; // the map shows the trip, a pin a day
+  const legDays = useMemo(() => (everyDay ? (trip?.days ?? []) : [rawDay]), [everyDay, trip, rawDay]);
   const legs = useWalkLegs(legDays);
   const day = useMemo(() => rawDay && applyLegs(rawDay, legs), [rawDay, legs]);
   // The trip as shown: the day with routed times in place, so lists, cards and leave-by agree.
@@ -87,7 +102,11 @@ export function TripScreen() {
   );
   const activeId = stopParam ?? nextId; // a plain id from the address, not the stop object
   const routes = useMemo(() => dayRoutes(day, activeId, legs), [day, activeId, legs]);
-  const tripMap = useMemo(() => (memory && trip ? recapMap(trip, legs) : undefined), [memory, trip, legs]);
+  const tripMap = useMemo(() => {
+    if (!everyDay || !trip) return undefined;
+    const m = recapMap(trip, legs);
+    return memory ? m : { ...m, pins: m.pins.map((p) => ({ ...p, tone: "default" as const })) };
+  }, [everyDay, memory, trip, legs]);
   const openStopId = stopParam && rawStops.some((s) => s.id === stopParam) ? stopParam : undefined;
   const card = wide && !!openStopId; // on wide screens a stop opens as a card over the map
 
@@ -126,10 +145,25 @@ export function TripScreen() {
   };
   const shown = view ?? trip; // with routed walking times; edits still go through the stored trip
   const goDay = (d: Day) => {
-    setTabParam("plan");
+    setTabParam(tabs[0] === "plan" ? null : "plan");
     setDayParam(d.date);
   };
-  const toBook = toBookCount(trip);
+  const askClaude = `In tur, look at ${trip.name}${trip.startDate ? ` (${trip.startDate} to ${trip.endDate})` : ""}${
+    tab === "money" ? ", its budget and spending" : tab !== "memory" && !whole && day ? `, ${dayTab(day.date)} (${day.date}${day.title ? `, "${day.title}"` : ""})` : ""
+  }. `;
+  const openDay = openStop ? trip.days.find((d) => d.stops.some((s) => s.id === openStop.id)) : undefined;
+  const stopActions = openStop && openDay && {
+    booking: openStop.bookingId ? trip.bookings.find((b) => b.id === openStop.bookingId) : undefined,
+    onMove: canEdit && !past && openStop.kind !== "fixed" && !openStop.skippedAt ? () => setModal({ kind: "move", stopId: openStop.id }) : undefined,
+    // Skipping is for the day itself; before it, delete the stop, and after it Memory asks if you went.
+    onSkip:
+      canEdit && hasSharing(trip) && (openStop.skippedAt || (live && openDay.date === clock?.date))
+        ? () => editStop(trip.id, openStop.id, { skippedAt: openStop.skippedAt ? null : new Date().toISOString() })
+        : undefined,
+    onBooking: canEdit && openStop.bookingId ? () => setModal({ kind: "booking", bookingId: openStop.bookingId! }) : undefined,
+    onPick: (pickedOptionId: string) => editStop(trip.id, openStop.id, { pickedOptionId }),
+    onEdit: () => setModal({ kind: "stop-form", stopId: openStop.id }),
+  };
   const others = trip.people.join(", ");
   const sharedWith = (trip.members ?? []).filter((m) => m.role !== "owner").length;
 
@@ -143,29 +177,39 @@ export function TripScreen() {
         <span className="mt-0.5 [animation:mark-in_420ms_cubic-bezier(.34,1.56,.64,1)_both]">
           <DestinationMark destination={destinationOf(trip)} size={32} />
         </span>
-        <h1 className="line-clamp-2 flex-1 text-[24px] leading-tight font-bold tracking-[-0.02em] text-balance">{trip.name}</h1>
+        <h1 className="line-clamp-2 flex-1 text-[23px] group-data-folded/sheet:line-clamp-1 group-data-folded/sheet:text-[19px] leading-tight font-bold tracking-[-0.02em] text-balance">{trip.name}</h1>
+        <a
+          href={`https://claude.ai/new?q=${encodeURIComponent(askClaude)}`}
+          target="_blank"
+          rel="noreferrer"
+          aria-label="Ask Claude"
+          className="hit press flex size-9 shrink-0 items-center justify-center rounded-full bg-soft text-ink-2"
+        >
+          <ChatIcon size={18} />
+        </a>
         <button
           onClick={() => setModal({ kind: "share" })}
           aria-label={sharedWith ? `Shared with ${sharedWith} ${sharedWith === 1 ? "person" : "people"}` : "Share trip"}
-          className="press flex h-9 shrink-0 items-center gap-1 rounded-full bg-soft px-3 text-[14px] font-medium text-ink-2"
+          className="hit press flex h-9 min-w-9 shrink-0 items-center justify-center gap-1 rounded-full bg-soft px-2.5 text-[14px] font-medium text-ink-2"
         >
           <PeopleIcon size={17} />
-          {sharedWith > 0 ? sharedWith + 1 : "Share"}
+          {sharedWith > 0 && sharedWith + 1}
         </button>
         <button
           onClick={() => setModal({ kind: "menu" })}
           aria-label="Trip options"
-          className="press -mr-1 flex size-9 shrink-0 items-center justify-center rounded-full bg-soft text-ink-2"
+          className="hit press -mr-1 flex size-9 shrink-0 items-center justify-center rounded-full bg-soft text-ink-2"
         >
           <MoreIcon size={20} />
         </button>
       </div>
-      <p className="mt-0.5 truncate text-[14px] text-muted">
+      <p className="mt-0.5 truncate text-[14px] text-muted group-data-folded/sheet:hidden">
         {trip.startDate ? dateRange(trip.startDate, trip.endDate) : "No dates yet"}
         {others && ` · ${others}`}
-        {!canEdit && " · View only"}
+        {!canJoin && " · View only"}
       </p>
-      <div role="tablist" aria-label="Trip" className="mt-3 grid max-w-[440px] rounded-xl bg-soft p-0.5" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>
+      {tabs.length > 1 && (
+      <div role="tablist" aria-label="Trip" className="mt-2.5 grid max-w-[440px] rounded-xl bg-soft p-0.5" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>
         {tabs.map((t) => (
           <button
             key={t}
@@ -173,17 +217,18 @@ export function TripScreen() {
             aria-selected={t === tab}
             onClick={() => {
               setStopParam(null);
+              if (moved) setDayParam(null);
               setTabParam(t === tabs[0] ? null : t);
             }}
-            className={`rounded-[10px] py-1.5 text-[13px] whitespace-nowrap transition-colors ${
+            className={`rounded-[10px] py-2 text-[14px] whitespace-nowrap transition-colors ${
               t === tab ? "bg-raised font-semibold text-ink shadow-[var(--shadow-card)]" : "text-ink-2"
             }`}
           >
             {LABEL[t]}
-            {t === "book" && toBook > 0 && <span className="ml-1 font-semibold text-fixed">{toBook}</span>}
           </button>
         ))}
       </div>
+      )}
     </div>
   );
 
@@ -198,7 +243,7 @@ export function TripScreen() {
         padding={{ top: 80, bottom: sheetPx ? sheetPx + 24 : 64, left: card ? CARD_W + 40 : 56, right: 56 }}
         center={place}
         className="absolute inset-0 min-[900px]:left-1/2"
-        label={tripMap ? `Map of ${trip.name} as it happened` : `Map of ${day ? day.title || day.date : trip.name}`}
+        label={memory ? `Map of ${trip.name} as it happened` : whole ? `Map of ${trip.name}` : `Map of ${day ? day.title || day.date : trip.name}`}
       />
 
       <Link
@@ -210,45 +255,47 @@ export function TripScreen() {
       </Link>
 
       <BottomSheet header={header} snap={snap} onSnap={setSnap} onHeight={onHeight}>
-        {openStop && !card ? (
+        {!openStop && <WhoAreYou trip={trip} />}
+        {!openStop && tab !== "money" && <News fresh={changes.fresh} onOpen={() => (setModal({ kind: "changes" }), changes.markSeen())} />}
+        {openStop && stopActions && !card ? (
           <StopDetail
             trip={shown}
             stop={openStop}
             number={numbers.get(openStop.id)}
-            booking={openStop.bookingId ? trip.bookings.find((b) => b.id === openStop.bookingId) : undefined}
             onBack={() => window.history.back()}
-            onShift={(time) => editStop(trip.id, openStop.id, { time })}
-            onPick={(pickedOptionId) => editStop(trip.id, openStop.id, { pickedOptionId })}
-            onEdit={() => setModal({ kind: "stop-form", stopId: openStop.id })}
+            {...stopActions}
           />
         ) : tab === "today" ? (
-          <LiveView trip={shown} preview={preview} numbers={numbers} onOpen={open} onAdd={canEdit ? () => setModal({ kind: "stop-form" }) : undefined} />
+          <LiveView trip={shown} preview={preview} numbers={numbers} showMoney={showMoney} onOpen={open} onAdd={canEdit ? () => setModal({ kind: "stop-form" }) : undefined} />
         ) : tab === "memory" ? (
-          <Recap trip={shown} legs={legs} onDay={goDay} />
+          <Recap trip={shown} legs={legs} onDay={goDay} showMoney={showMoney} />
         ) : tab === "plan" ? (
           <DayPlan
             trip={shown}
             day={day}
+            whole={whole}
             numbers={numbers}
             selectedId={card ? openStopId : undefined}
             onDay={(d) => {
               if (card) setStopParam(null);
+              if (moved) setTabParam(tabs[0] === "plan" ? null : "plan");
               setDayParam(d.date);
+            }}
+            onWhole={() => {
+              if (card) setStopParam(null);
+              setDayParam(WHOLE);
             }}
             onOpen={open}
             onAdd={canEdit ? () => setModal({ kind: "stop-form" }) : undefined}
+            onNote={canJoin ? () => setModal({ kind: "note" }) : undefined}
             onRain={() => setModal({ kind: "rain" })}
           />
-        ) : tab === "book" ? (
-          <BookTab trip={trip} />
-        ) : tab === "money" ? (
-          <MoneyTab trip={trip} />
         ) : (
-          <NotesTab trip={trip} />
+          <MoneyTab trip={trip} />
         )}
       </BottomSheet>
 
-      {card && openStop && (
+      {card && openStop && stopActions && (
         // Docked against the plan, at the seam with the map: list, then the stop, then where it is.
         // As tall as the stop needs, scrolling only past the screen.
         <aside
@@ -262,11 +309,8 @@ export function TripScreen() {
               trip={shown}
               stop={openStop}
               number={numbers.get(openStop.id)}
-              booking={openStop.bookingId ? trip.bookings.find((b) => b.id === openStop.bookingId) : undefined}
               onClose={() => window.history.back()}
-              onShift={(time) => editStop(trip.id, openStop.id, { time })}
-              onPick={(pickedOptionId) => editStop(trip.id, openStop.id, { pickedOptionId })}
-              onEdit={() => setModal({ kind: "stop-form", stopId: openStop.id })}
+              {...stopActions}
             />
           </div>
         </aside>
@@ -276,7 +320,18 @@ export function TripScreen() {
 
       <Sheet open={!!modal} onClose={() => setModal(undefined)} label={modal ? MODAL_LABEL[modal.kind] : "Stop"}>
         {modal?.kind === "share" && <ShareSheet trip={trip} />}
-        {modal?.kind === "menu" && <TripMenu trip={trip} onEdit={() => setModal({ kind: "edit" })} />}
+        {modal?.kind === "menu" && (
+          <TripMenu trip={trip} onEdit={() => setModal({ kind: "edit" })} onChanges={hasSharing(trip) ? () => (setModal({ kind: "changes" }), changes.markSeen()) : undefined} />
+        )}
+        {modal?.kind === "changes" && <ChangesSheet trip={trip} lines={changes.lines} fresh={changes.fresh} reload={changes.reload} />}
+        {modal?.kind === "move" && openStop && openDay && <MoveSheet trip={trip} day={openDay} stop={openStop} onDone={() => window.history.back()} />}
+        {modal?.kind === "booking" && <BookingForm trip={trip} booking={trip.bookings.find((b) => b.id === modal.bookingId)} onDone={() => window.history.back()} />}
+        {modal?.kind === "note" && day && (
+          <div className="flex flex-col gap-3 pr-10">
+            <h3 className="text-[22px] font-bold tracking-[-0.02em]">Note on {dayTab(day.date)}</h3>
+            <NoteForm tripId={trip.id} dayId={day.id} onDone={() => window.history.back()} />
+          </div>
+        )}
         {modal?.kind === "edit" && <TripEditForm trip={trip} onDone={() => window.history.back()} />}
         {modal?.kind === "stop-form" && day && (
           <StopForm

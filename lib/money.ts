@@ -1,7 +1,12 @@
 import { todayIn } from "./format";
+import { travellerOf } from "./places";
 import type { Expense, Member, Split, Trip } from "./types";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/** Money handed back to settle up. It moves the balance but nothing was spent, so totals leave it out. */
+export const PAYBACK = "payback";
+export const isPayback = (e: Pick<Expense, "category">) => e.category === PAYBACK;
 
 /** The categories an expense can have, always these: what kind of spending, not where or what exactly. */
 export const CATEGORIES = [
@@ -25,23 +30,29 @@ export const dayOf = (e: Expense, timeZone: string) => e.day ?? todayIn(timeZone
 
 /**
  * Who's who in a trip's money: everyone by first name, the travellers without the app included.
- * App accounts map onto their first name, so "Kirill" paid is the same Kirill whether he logged it or not.
+ * App accounts map onto the traveller they are, so "Ekaterina"'s account and Katya's expenses are one person.
  */
-export type People = { names: string[]; nameOfUser: (userId?: string) => string | undefined; userOf: (name?: string) => string | undefined };
+export type People = { names: string[]; canon: (name: string) => string; nameOfUser: (userId?: string) => string | undefined; userOf: (name?: string) => string | undefined };
 
-export function tripPeople(trip: Pick<Trip, "people" | "expenses">, members: Member[]): People {
+export function tripPeople(trip: Pick<Trip, "people" | "expenses" | "members">, members: Member[]): People {
   const first = (s: string) => s.trim().split(/\s+/)[0] ?? s;
-  const byUser = new Map(members.map((m) => [m.userId, first(m.name)]));
+  const byUser = new Map(members.map((m) => [m.userId, first(travellerOf({ ...trip, members }, m.userId) ?? m.name)]));
+  // An expense logged under an account's own name, before it was known who that is.
+  const own = new Map(members.map((m) => [first(m.name).toLowerCase(), byUser.get(m.userId)!]));
+  const listed = new Set(trip.people.map((p) => first(p).toLowerCase()));
+  const canon = (n: string) => (listed.has(n.toLowerCase()) ? n : (own.get(n.toLowerCase()) ?? n));
   const names: string[] = [];
   const add = (n?: string) => n && !names.some((x) => x.toLowerCase() === n.toLowerCase()) && names.push(n);
   trip.people.forEach((p) => add(first(p)));
-  members.forEach((m) => add(first(m.name)));
+  // Someone following along isn't part of the money.
+  members.forEach((m) => (m.role !== "viewer" && m.traveller !== "" ? add(byUser.get(m.userId)) : undefined));
   for (const e of trip.expenses ?? []) {
-    add(e.payer);
-    if (e.split && "parts" in e.split) Object.keys(e.split.parts).forEach(add);
+    if (e.payer) add(canon(e.payer));
+    if (e.split && "parts" in e.split) Object.keys(e.split.parts).forEach((n) => add(canon(n)));
   }
   return {
     names,
+    canon,
     nameOfUser: (id) => (id ? byUser.get(id) : undefined),
     userOf: (name) => (name ? [...byUser].find(([, n]) => n.toLowerCase() === name.toLowerCase())?.[0] : undefined),
   };
@@ -62,7 +73,7 @@ export function splitOf(raw: unknown): Expense["split"] {
 }
 
 /** Who paid, by name. */
-export const payerOf = (e: Expense, people: People) => e.payer ?? people.nameOfUser(e.paidBy);
+export const payerOf = (e: Expense, people: People) => (e.payer && people.canon(e.payer)) ?? people.nameOfUser(e.paidBy);
 
 /**
  * Each person's part of an expense, in its own currency. Kept exact (a third is a third), so totals
@@ -76,7 +87,9 @@ export function partsOf(e: Expense, people: People): Map<string, number> {
     const who = s.kind === "for" ? people.nameOfUser(s.userId) : payerOf(e, people);
     weights = who ? [[who, 1]] : people.names.map((n) => [n, 1]);
   } else {
-    const entries = Object.entries(s.parts).filter(([, v]) => v > 0);
+    const by = new Map<string, number>();
+    for (const [k, v] of Object.entries(s.parts)) if (v > 0) by.set(people.canon(k), (by.get(people.canon(k)) ?? 0) + v);
+    const entries = [...by];
     weights = s.mode === "equal" ? entries.map(([k]) => [k, 1]) : entries;
   }
   const sum = weights.reduce((n, [, w]) => n + w, 0);
@@ -109,7 +122,9 @@ export function balances(expenses: Expense[], people: People, shown: ToShown): B
   for (const e of expenses) {
     const p = payerOf(e, people);
     if (p) paid.set(p, (paid.get(p) ?? 0) + shown(e.amount, e));
-    for (const [n, a] of partsOf(e, people)) share.set(n, (share.get(n) ?? 0) + shown(a, e));
+    // Money handed back takes from what the other had paid; nobody's share of the trip grows.
+    const to = isPayback(e) ? paid : share;
+    for (const [n, a] of partsOf(e, people)) to.set(n, (to.get(n) ?? 0) + (isPayback(e) ? -1 : 1) * shown(a, e));
   }
   const names = [...people.names, ...[...paid.keys(), ...share.keys()].filter((n) => !people.names.includes(n))];
   return names
@@ -151,6 +166,7 @@ export function spending(expenses: Expense[], people: People, timeZone: string, 
   let shared = 0;
   let individual = 0;
   for (const e of expenses) {
+    if (isPayback(e)) continue;
     const parts = partsOf(e, people);
     const own = who ? parts.get(who) : e.amount;
     if (!own) continue;
@@ -199,12 +215,12 @@ export function expensesByDay(expenses: Expense[], timeZone: string, shown: ToSh
     .sort((a, b) => b[0].localeCompare(a[0]))
     .map(([date, list]) => ({
       date,
-      total: round2(list.reduce((n, e) => n + shown(e.amount, e), 0)),
+      total: round2(list.reduce((n, e) => n + (isPayback(e) ? 0 : shown(e.amount, e)), 0)),
       expenses: [...list].sort((a, b) => b.spentAt.localeCompare(a.spentAt)),
     }));
 }
 
 /** Spent on one trip day, in the expenses' own amounts (the Today card, one currency in practice). */
 export function spentOn(expenses: Expense[], date: string, timeZone: string) {
-  return round2(expenses.filter((e) => dayOf(e, timeZone) === date).reduce((n, e) => n + e.amount, 0));
+  return round2(expenses.filter((e) => !isPayback(e) && dayOf(e, timeZone) === date).reduce((n, e) => n + e.amount, 0));
 }

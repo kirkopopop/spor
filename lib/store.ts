@@ -8,7 +8,8 @@ import { setClockFormat } from "./format";
 import { applyTheme, readThemePref, type ThemePref } from "./theme";
 import { hasSupabase } from "./supabase/env";
 import { supabase } from "./supabase/client";
-import { canEdit } from "./access";
+import { canEdit, canJoinIn } from "./access";
+import type { Change } from "./changes";
 import { deleteTripPhotos } from "./journalStore";
 import { patchToRow, planDates, type TripPatch } from "./tripEdit";
 import type { Expense, Member, Note, Role, Trip } from "./types";
@@ -56,11 +57,20 @@ async function fetchSnapshots(): Promise<Trip[]> {
   if (hasSupabase) {
     const { data, error } = await supabase().from("trips").select(TRIP_SELECT).order("start_date");
     if (error) throw error;
-    return (data as TripRow[]).map(rowsToTrip);
+    return withRefs((data as TripRow[]).map(rowsToTrip));
   }
   const res = await fetch("/api/trips", { cache: "no-store" });
   if (!res.ok) throw new Error(`trips: ${res.status}`);
   return res.json();
+}
+
+/** Booking references live apart, readable only by people who can edit. None to read: the trips go without. */
+async function withRefs(trips: Trip[]): Promise<Trip[]> {
+  if (!trips.some((t) => t.viewersSeeMoney !== undefined && t.bookings.length)) return trips;
+  const { data } = await supabase().from("booking_refs").select("booking_id, ref");
+  if (!data?.length) return trips;
+  const refs = new Map(data.map((r) => [r.booking_id as string, r.ref as string]));
+  return trips.map((t) => ({ ...t, bookings: t.bookings.map((b) => (refs.has(b.id) ? { ...b, ref: refs.get(b.id) } : b)) }));
 }
 
 /**
@@ -249,6 +259,11 @@ export function useCanEdit(trip: Trip | undefined) {
   return canEdit(trip, useStore().me);
 }
 
+/** Whether they can add expenses, notes and photos (editors, and people who only join in). */
+export function useCanJoinIn(trip: Trip | undefined) {
+  return canJoinIn(trip, useStore().me);
+}
+
 export function usePrefs() {
   return useStore().prefs;
 }
@@ -372,6 +387,61 @@ export async function removeFromTrip(tripId: string, userId: string) {
   await sync();
 }
 
+/** The trip's invite link: the same one while it lasts, a new one for another role. */
+export async function makeTripLink(tripId: string, role: Exclude<Role, "owner">): Promise<string> {
+  const { data, error } = await supabase().rpc("make_trip_link", { p_trip: tripId, p_role: role });
+  if (error) throw sharingError(error);
+  return `${window.location.origin}/join/${data}`;
+}
+
+export type TripLink = { role: Exclude<Role, "owner">; expiresAt: string };
+export async function activeTripLink(tripId: string): Promise<TripLink | undefined> {
+  if (!hasSupabase) return undefined;
+  const { data } = await supabase().from("trip_links").select("role, expires_at").eq("trip_id", tripId).gt("expires_at", new Date().toISOString()).maybeSingle();
+  return data ? { role: data.role, expiresAt: data.expires_at } : undefined;
+}
+
+export async function endTripLink(tripId: string) {
+  const { error } = await supabase().rpc("end_trip_link", { p_trip: tripId });
+  if (error) throw sharingError(error);
+}
+
+/** Which of the trip's people an account is; "" when they're not travelling. */
+export async function setTraveller(tripId: string, userId: string, name: string) {
+  const { error } = await supabase().rpc("set_traveller", { p_trip: tripId, p_user: userId, p_name: name });
+  if (error) throw sharingError(error);
+  await sync();
+}
+
+/** The owner decides whether people who only view see expenses and the budget. */
+export async function setViewersSeeMoney(tripId: string, on: boolean) {
+  const { error } = await supabase().from("trips").update({ viewers_see_money: on }).eq("id", tripId);
+  if (error) throw sharingError(error);
+  await sync();
+}
+
+/** The latest edits to a trip, for "what changed". */
+export async function fetchChanges(tripId: string): Promise<Change[]> {
+  if (!hasSupabase) return [];
+  const { data, error } = await supabase()
+    .from("activity_log")
+    .select("id, at, actor, kind, target_id, patch, prev, undoable, undone_at")
+    .eq("trip_id", tripId)
+    .order("id", { ascending: false })
+    .limit(80);
+  if (error) throw error;
+  return data.map((r) => ({ id: r.id, at: r.at, actor: r.actor ?? undefined, kind: r.kind, targetId: r.target_id ?? undefined, patch: r.patch, prev: r.prev, undoable: r.undoable, undoneAt: r.undone_at }));
+}
+
+/** Takes edits back, newest first. */
+export async function undoChanges(ids: number[]) {
+  for (const id of [...ids].sort((a, b) => b - a)) {
+    const { error } = await supabase().rpc("undo_change", { p_id: id });
+    if (error) throw new Error(navigator.onLine ? error.message.charAt(0).toUpperCase() + error.message.slice(1) + "." : "Undo needs a connection.");
+  }
+  await sync();
+}
+
 export type Invite = { email: string; role: Exclude<Role, "owner"> };
 /** Emails a trip is shared with that have no account yet (the owner's eyes only). */
 export async function listInvites(tripId: string): Promise<Invite[]> {
@@ -389,8 +459,10 @@ export async function revokeInvite(tripId: string, email: string) {
 // Every edit: queue it, show it at once, send it when there's signal.
 type OpBody = Op extends infer T ? (T extends Op ? Omit<T, "id" | "tripId" | "at"> : never) : never;
 function queue(tripId: string, body: OpBody) {
-  // Someone who can only view never queues an edit the server would refuse.
-  if (!canEdit(state.snapshots.find((t) => t.id === tripId), state.me)) return;
+  // Never queue an edit the server would refuse: viewers change nothing, and people who join in
+  // add expenses and notes only.
+  const trip = state.snapshots.find((t) => t.id === tripId);
+  if (!(/^(note|expense)\./.test(body.kind) ? canJoinIn(trip, state.me) : canEdit(trip, state.me))) return;
   const op = { ...body, id: crypto.randomUUID(), tripId, at: Date.now() } as Op;
   setState({ outbox: [...state.outbox, op] });
   void persist().then(sync);
@@ -413,7 +485,7 @@ export const deleteNote = (tripId: string, noteId: string) => queue(tripId, { ki
 
 /** A new expense, or an edit of one (same id). */
 export const saveExpense = (tripId: string, expense: Omit<Expense, "id" | "spentAt"> & { id?: string; spentAt?: string }) =>
-  queue(tripId, { kind: "expense.upsert", expense: { ...expense, id: expense.id ?? crypto.randomUUID(), spentAt: expense.spentAt ?? new Date().toISOString() } });
+  queue(tripId, { kind: "expense.upsert", expense: { createdBy: state.me, ...expense, id: expense.id ?? crypto.randomUUID(), spentAt: expense.spentAt ?? new Date().toISOString() } });
 
 export const deleteExpense = (tripId: string, expenseId: string) =>
   queue(tripId, { kind: "expense.delete", expenseId });

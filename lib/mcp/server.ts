@@ -91,10 +91,11 @@ export function buildServer(sb: SupabaseClient, userId: string) {
 
   /** The trip's people who have the app, by first name. */
   async function accountsOf(tripId: string) {
-    const { data } = await sb.from("trip_members").select("user_id, profiles(display_name)").eq("trip_id", tripId);
+    const { data } = await sb.from("trip_members").select("*, profiles(display_name)").eq("trip_id", tripId);
     return (data ?? []).map((m) => ({
       id: m.user_id as string,
-      name: ((m.profiles as { display_name?: string } | null)?.display_name ?? "").trim().split(/\s+/)[0],
+      // Who they are on this trip ("Tanya"), or their account's name until that's said.
+      name: ((m.traveller as string | undefined) || ((m.profiles as { display_name?: string } | null)?.display_name ?? "")).trim().split(/\s+/)[0],
     }));
   }
 
@@ -125,7 +126,7 @@ export function buildServer(sb: SupabaseClient, userId: string) {
     {
       title: "List trips",
       description:
-        "Trips you own and trips shared with you: id, name, stage, dates, and your access (owner, editor, viewer). Viewers can read a trip but not change it.",
+        "Trips you own and trips shared with you: id, name, stage, dates, and your access (owner, editor, contributor, viewer). Contributors add expenses and notes but don't change the plan; viewers only read.",
       annotations: { readOnlyHint: true },
     },
     async () => {
@@ -146,7 +147,7 @@ export function buildServer(sb: SupabaseClient, userId: string) {
     {
       title: "Get trip",
       description:
-        "The full current trip: its revision, days, stops (with ids), bookings, budget, spare ideas, expenses, the travellers' notes (requests to you are often here) and recent activity — their picks, ticks, moved times and added stops. Always call this before changing a trip and pass its revision as expected_revision; if a write says the trip changed, call this again.",
+        "The full current trip: its revision, days, stops (with ids), bookings, budget, spare ideas, expenses, the travellers' notes (requests to you are often here) and recent activity — their picks, ticks, moved times and added stops. A stop with skippedAt was left out on the day. trip.members says which traveller each account is. An expense with category 'payback' is money handed back to settle up, not spending. Always call this before changing a trip and pass its revision as expected_revision; if a write says the trip changed, call this again.",
       inputSchema: { trip_id: z.string().uuid() },
       annotations: { readOnlyHint: true },
     },
@@ -155,6 +156,8 @@ export function buildServer(sb: SupabaseClient, userId: string) {
       if (error) return fail([error.message]);
       if (!data) return fail([`trip ${trip_id} not found (use list_trips)`]);
       const trip = rowsToTrip(data as TripRow);
+      const { data: refs } = await sb.from("booking_refs").select("booking_id, ref").eq("trip_id", trip_id); // editors only; null elsewhere
+      for (const b of trip.bookings) b.ref = refs?.find((r) => r.booking_id === b.id)?.ref;
       const { data: members } = await sb.from("profiles").select("user_id, display_name");
       const names = new Map((members ?? []).map((m) => [m.user_id, m.display_name]));
       const stopName = new Map(trip.days.flatMap((d) => d.stops.map((s) => [s.id, `${d.date} ${s.time} ${s.name}`] as const)));
@@ -346,7 +349,7 @@ export function buildServer(sb: SupabaseClient, userId: string) {
     "upsert_bookings",
     {
       title: "Add or update bookings",
-      description: "The to-book checklist. Pass id to update. status 'booked' only once it really is booked. private_ref holds booking references; it stays in the private database.",
+      description: "The to-book checklist. Pass id to update. status 'booked' only once it really is booked. private_ref holds the booking reference; the travellers who can edit the trip see it on the booking and copy it from there.",
       inputSchema: {
         trip_id: z.string().uuid(),
         expected_revision: REVISION,
@@ -681,15 +684,15 @@ export function buildServer(sb: SupabaseClient, userId: string) {
     {
       title: "Share a trip",
       description:
-        "Share a trip the signed-in person owns with someone by email, able to edit or only view. If they have a tur account the trip appears for them at once; otherwise it waits until they sign up with that email. Only do this when the person asks to share; get_trip shows who it's already shared with (trip.members).",
+        "Share a trip the signed-in person owns with someone by email, able to edit, to join in (adds expenses, notes and photos, doesn't change the plan) or only view. If they have a tur account the trip appears for them at once; otherwise it waits until they sign up with that email. Only do this when the person asks to share; get_trip shows who it's already shared with (trip.members).",
       inputSchema: {
         trip_id: z.string().uuid(),
         email: z.string().email(),
-        access: z.enum(["edit", "view"]),
+        access: z.enum(["edit", "join", "view"]),
       },
     },
     async ({ trip_id, email, access }) => {
-      const { data, error } = await sb.rpc("share_trip", { p_trip: trip_id, p_email: email, p_role: access === "edit" ? "editor" : "viewer" });
+      const { data, error } = await sb.rpc("share_trip", { p_trip: trip_id, p_email: email, p_role: { edit: "editor", join: "contributor", view: "viewer" }[access] });
       if (error) return fail([error.message]);
       return ok({
         result: data,

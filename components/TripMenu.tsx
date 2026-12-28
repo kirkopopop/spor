@@ -13,7 +13,7 @@ const CURRENCIES = ["EUR", "DKK", "GBP", "USD"] as const;
 const errorText = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong. Try again.");
 
 /** The trip's ⋯ menu: edit, stage, and delete (owner) or leave (everyone else). */
-export function TripMenu({ trip, onEdit }: { trip: Trip; onEdit: () => void }) {
+export function TripMenu({ trip, onEdit, onChanges }: { trip: Trip; onEdit: () => void; onChanges?: () => void }) {
   const { me } = usePeople();
   const router = useRouter();
   const owner = roleOn(trip, me) === "owner";
@@ -52,6 +52,13 @@ export function TripMenu({ trip, onEdit }: { trip: Trip; onEdit: () => void }) {
     <div className="flex flex-col gap-5">
       <h3 className="line-clamp-2 pr-10 text-[22px] font-bold tracking-[-0.02em]">{trip.name}</h3>
 
+      {onChanges && (
+        <button onClick={onChanges} className="press -mb-2 flex min-h-13 items-center rounded-xl bg-bg px-4 text-left text-[16px]">
+          <span className="flex-1">Changes</span>
+          <span className="mr-2 text-[14px] text-muted">{canEdit ? "Who did what, and undo" : "Who did what"}</span>
+          <ChevronRight size={16} className="text-faint" />
+        </button>
+      )}
       {canEdit && (
         <>
           <button
