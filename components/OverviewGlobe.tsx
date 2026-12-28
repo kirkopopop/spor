@@ -18,7 +18,7 @@ import { TripTile } from "./Destination";
 import { AddSheet } from "./AddSheet";
 import { Sheet } from "./Sheet";
 import { airTime, km, TravelSheet, YearPicker, type Travel } from "./TravelStats";
-import { Chevron, Plus } from "./icons";
+import { Chevron, Close, Plus } from "./icons";
 
 type Layer = "countries" | "flights";
 
@@ -54,6 +54,7 @@ export function OverviewGlobe({
   const [lastBeen, setLastBeen] = useState<Scope>(ahead ? "all" : scope); // where Been goes back to
   const [layer, setLayer] = useState<Layer>();
   const [selectedId, setSelectedId] = useState<string>();
+  const [asked, setAsked] = useState<{ iso: string; name: string }>(); // the country just tapped
   const [open, setOpen] = useState<"add" | "stats">();
   const [toast, setToast] = useState<{ text: string; undo?: () => void }>();
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -114,25 +115,39 @@ export function OverviewGlobe({
     toastTimer.current = setTimeout(() => setToast(undefined), 4500);
   };
 
-  // With countries alone on the globe, a tap on one logs it, or takes back one you logged by itself.
-  // Only then: a stray tap on the everyday globe must never change where you've been.
+  // With countries alone on the globe, a tap on one says whether and why it counts, and offers to
+  // add or remove it. The tap itself changes nothing: a tap meant to zoom must never log a country.
   const logging = scope === "all" && layer === "countries";
-  async function tapCountry(iso: string, name: string) {
-    const logged = rows.filter((r) => r.userId === me && r.country === iso);
-    const countryRow = logged.find((r) => r.kind === "country");
+  const askedRows = asked ? rows.filter((r) => r.userId === me && r.country === asked.iso) : [];
+  const counted = asked
+    ? [...tripPlaces(allTrips, today, nameOf(me)), ...flightPlaces(scopeFlights(myFlights, "all", today))].filter((p) => p.country === asked.iso)
+    : [];
+  const askedCities = askedRows.filter((r) => r.kind === "city").map((r) => r.name);
+  const why = !asked
+    ? ""
+    : counted.some((p) => p.fromTrip)
+      ? `Been, from your trip ${counted.find((p) => p.fromTrip)!.fromTrip}`
+      : counted.length
+        ? "Been, from a flight"
+        : askedCities.length
+          ? `Been, from ${askedCities.join(", ")}`
+          : askedRows.length
+            ? "Been, added by hand"
+            : "Not been";
+  async function changeAsked() {
+    if (!asked) return;
+    const { iso, name } = asked;
+    const gone = askedRows;
+    setAsked(undefined);
     try {
-      if (!mine.countries.has(iso)) {
+      if (!gone.length) {
         const saved = await addPlace({ kind: "country", country: iso, name }, me);
         say(`Added ${name}`, () => saved.id && removePlaces([saved.id]));
-      } else if (
-        countryRow?.id &&
-        logged.length === 1 &&
-        ![...tripPlaces(allTrips, today, nameOf(me)), ...flightPlaces(scopeFlights(myFlights, "all", today))].some((p) => p.country === iso)
-      ) {
-        await removePlaces([countryRow.id]);
-        say(`Removed ${name}`, () => addPlace({ kind: "country", country: iso, name }, me));
       } else {
-        say(`${name} comes from a trip, a flight or a city. Change it under Add.`);
+        await removePlaces(gone.flatMap((r) => (r.id ? [r.id] : [])));
+        say(`Removed ${name}`, async () => {
+          for (const r of gone) await addPlace({ kind: r.kind, country: r.country, name: r.name, lat: r.lat, lng: r.lng }, me);
+        });
       }
     } catch (e) {
       say(e instanceof Error ? e.message : "Couldn't change that place.");
@@ -145,10 +160,12 @@ export function OverviewGlobe({
     if (s !== "ahead") setLastBeen(s);
     setLayer(undefined);
     setSelectedId(undefined);
+    setAsked(undefined);
   };
   const toggle = (l: Layer) => {
     setLayer(layer === l ? undefined : l);
     setSelectedId(undefined);
+    setAsked(undefined);
   };
 
   return (
@@ -166,7 +183,7 @@ export function OverviewGlobe({
           focus={focus}
           been={been}
           cityMarks={prefs.cityMarks}
-          onCountryTap={logging ? tapCountry : undefined}
+          onCountryTap={logging ? (iso, name) => (setToast(undefined), setAsked({ iso, name })) : undefined}
           className="absolute inset-0"
         />
 
@@ -192,7 +209,7 @@ export function OverviewGlobe({
           )}
         </div>
 
-        {!ahead && !selected && (
+        {!ahead && !selected && !asked && (
           <button
             onClick={() => setOpen("add")}
             className="press absolute right-3 bottom-3 inline-flex min-h-11 items-center gap-1.5 rounded-full bg-accent pr-4 pl-3.5 text-[15px] font-semibold text-on-fill shadow-[var(--shadow-float)]"
@@ -200,6 +217,28 @@ export function OverviewGlobe({
             <Plus size={17} />
             Add
           </button>
+        )}
+        {asked && (
+          <div
+            role="status"
+            className="absolute inset-x-3 bottom-3 flex items-center gap-2 rounded-2xl bg-card/95 py-2.5 pr-2 pl-4 shadow-[var(--shadow-float)] backdrop-blur-md [animation:rise_240ms_cubic-bezier(.16,1,.3,1)_both]"
+          >
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[16px] font-semibold">{asked.name}</span>
+              <span className="block truncate text-[14px] text-muted">{why}</span>
+            </span>
+            {counted.length === 0 && (
+              <button
+                onClick={changeAsked}
+                className={`press min-h-11 shrink-0 rounded-full px-4 text-[15px] font-semibold ${askedRows.length ? "bg-soft text-danger" : "bg-accent text-on-fill"}`}
+              >
+                {askedRows.length ? "Remove" : "Add"}
+              </button>
+            )}
+            <button onClick={() => setAsked(undefined)} aria-label="Close" className="press flex size-11 shrink-0 items-center justify-center rounded-full text-muted">
+              <Close size={14} />
+            </button>
+          </div>
         )}
         {selected && (
           <Link
