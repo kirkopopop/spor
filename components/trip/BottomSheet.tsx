@@ -41,7 +41,6 @@ export function BottomSheet({
   const [vh, setVh] = useState(0);
   const wide = useWide();
   const [drag, setDrag] = useState<number | null>(null); // live height while dragging
-  const start = useRef<{ y: number; h: number; t: number; moved?: boolean } | null>(null);
   const dragged = useRef(false); // a drag that ends over a button isn't a click on it
   // Scrolled into the content, the header folds to its title and tabs (see group-data-folded in it).
   const [folded, setFolded] = useState(false);
@@ -63,38 +62,44 @@ export function BottomSheet({
     if (vh) onHeight?.(wide ? 0 : height);
   }, [height, vh, wide, onHeight]);
 
+  const stop = useRef<() => void>(undefined);
+  useEffect(() => () => stop.current?.(), []);
+
+  // The rest of the drag is followed on the window: a quick one leaves the thin top edge at once.
+  // Nothing is captured, so a plain click still reaches the tabs and buttons in the header.
   const onDown = (e: React.PointerEvent) => {
-    if (wide) return;
+    if (wide || (e.pointerType === "mouse" && e.button !== 0)) return;
+    stop.current?.();
     dragged.current = false;
-    start.current = { y: e.clientY, h: height, t: e.timeStamp };
-  };
-  const onMove = (e: React.PointerEvent) => {
-    if (!start.current) return;
-    // Only a real drag takes over the pointer: a plain click must still reach the tabs and buttons.
-    if (!start.current.moved) {
-      if (Math.abs(e.clientY - start.current.y) < 5) return;
-      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-      start.current.moved = true;
+    const { clientY: y, timeStamp: t, pointerId } = e;
+    const h = height;
+    const move = (m: PointerEvent) => {
+      if (m.pointerId !== pointerId) return;
+      if (!dragged.current && Math.abs(m.clientY - y) < 5) return;
       dragged.current = true;
-    }
-    const h = Math.min(vh * 0.95, Math.max(vh * 0.18, start.current.h + (start.current.y - e.clientY)));
-    setDrag(h);
-  };
-  const onUp = (e: React.PointerEvent) => {
-    const s = start.current;
-    start.current = null;
-    if (!s?.moved) return setDrag(null);
-    const at = s.h + (s.y - e.clientY); // where it was let go, even if that last move hasn't drawn yet
-    const velocity = (s.y - e.clientY) / Math.max(1, e.timeStamp - s.t); // px/ms, up is positive
-    let target: Snap;
-    if (Math.abs(velocity) > 0.5) {
-      const i = ORDER.indexOf(snap) + (velocity > 0 ? 1 : -1);
-      target = ORDER[Math.min(ORDER.length - 1, Math.max(0, i))];
-    } else {
-      target = ORDER.reduce((best, k) => (Math.abs(vh * FRACTION[k] - at) < Math.abs(vh * FRACTION[best] - at) ? k : best), snap);
-    }
-    setDrag(null);
-    onSnap(target);
+      setDrag(Math.min(vh * 0.95, Math.max(vh * 0.18, h + (y - m.clientY))));
+    };
+    const end = (u: PointerEvent) => {
+      if (u.pointerId !== pointerId) return;
+      stop.current?.();
+      setDrag(null);
+      if (!dragged.current) return;
+      const at = h + (y - u.clientY);
+      const velocity = (y - u.clientY) / Math.max(1, u.timeStamp - t); // px/ms, up is positive
+      if (Math.abs(velocity) > 0.5) {
+        const next = ORDER.indexOf(snap) + (velocity > 0 ? 1 : -1);
+        onSnap(ORDER[Math.min(ORDER.length - 1, Math.max(0, next))]);
+      } else onSnap(ORDER.reduce((best, k) => (Math.abs(vh * FRACTION[k] - at) < Math.abs(vh * FRACTION[best] - at) ? k : best), snap));
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+    stop.current = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+      stop.current = undefined;
+    };
   };
 
   if (wide) {
@@ -118,9 +123,6 @@ export function BottomSheet({
     >
       <div
         onPointerDown={onDown}
-        onPointerMove={onMove}
-        onPointerUp={onUp}
-        onPointerCancel={onUp}
         onClickCapture={(e) => {
           if (!dragged.current) return;
           dragged.current = false;
