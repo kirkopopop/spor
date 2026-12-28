@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { refreshPeople, savePrefs, usePeople, usePrefs, type HomeCity } from "@/lib/store";
 import { countryName, searchCities, type CityResult } from "@/lib/countries";
 import { hasSupabase } from "@/lib/supabase/env";
+import { deleteTripPhotos } from "@/lib/journalStore";
 import { supabase } from "@/lib/supabase/client";
 import { setClaudeConnected } from "@/lib/useClaudeConnected";
 import type { Trip } from "@/lib/types";
@@ -278,6 +279,9 @@ export function SettingsScreen() {
             <button
               className="press h-12 rounded-xl bg-danger text-[16px] font-semibold text-on-fill"
               onClick={async () => {
+                // The pictures first: the database only clears their rows.
+                const { data: own } = await supabase().from("trips").select("id").eq("owner_id", me ?? "");
+                for (const t of own ?? []) await deleteTripPhotos(t.id);
                 if (await run(() => supabase().rpc("delete_my_account"))) {
                   await supabase().auth.signOut();
                   // eslint-disable-next-line @next/next/no-location-assign-relative-destination

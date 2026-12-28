@@ -9,6 +9,7 @@ import { applyTheme, readThemePref, type ThemePref } from "./theme";
 import { hasSupabase } from "./supabase/env";
 import { supabase } from "./supabase/client";
 import { canEdit } from "./access";
+import { deleteTripPhotos } from "./journalStore";
 import { patchToRow, planDates, type TripPatch } from "./tripEdit";
 import type { Expense, Member, Note, Role, Trip } from "./types";
 
@@ -336,6 +337,7 @@ export async function updateTrip(tripId: string, patch: TripPatch) {
 /** The owner deletes a trip, with everything in it, for everyone on it. Needs a connection. */
 export async function deleteTrip(tripId: string) {
   if (!hasSupabase) throw new Error("Sign in to delete trips.");
+  if (state.snapshots.find((t) => t.id === tripId)?.ownerId === state.me) await deleteTripPhotos(tripId);
   const { data, error } = await supabase().from("trips").delete().eq("id", tripId).select("id");
   if (error) throw tripError(error, "Deleting a trip needs a connection.");
   if (!data?.length) throw new Error("Only the trip's owner can delete it.");

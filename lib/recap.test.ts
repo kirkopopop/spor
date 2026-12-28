@@ -51,7 +51,7 @@ describe("recap", () => {
   });
 
   it("lists the places you didn't reach, only on days someone was ticking", () => {
-    expect(recap(trip, legs).missed.map((m) => [m.day.id, m.stops.map((s) => s.name)])).toEqual([["d1", ["Museum"]]]);
+    expect(recap(trip, legs).missed.map((m) => [m.day.id, m.places.map((p) => p.name)])).toEqual([["d1", ["Museum"]]]);
   });
 
   it("reads the notes as a journal, oldest first", () => {
