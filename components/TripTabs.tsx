@@ -7,7 +7,7 @@ import { convert, CURRENCIES } from "@/lib/fx";
 import { useRates, useTripChoice } from "@/lib/useRates";
 import { deleteNote, saveBooking, useCanEdit, usePeople } from "@/lib/store";
 import type { Booking, Expense, Note, Trip } from "@/lib/types";
-import { Back, ChatIcon, Check } from "./icons";
+import { Back, ChatIcon, Check, Chevron } from "./icons";
 import { Fold } from "./Fold";
 import { Sheet } from "./Sheet";
 import { BookingForm, ExpenseForm, NoteForm } from "./Forms";
@@ -341,8 +341,9 @@ export function MoneyTab({ trip, onBack }: { trip: Trip; onBack?: () => void }) 
                     return (
                       <li key={e.id}>
                         {canEdit ? (
-                          <button onClick={() => setForm({ expense: e })} className="press flex min-h-14 w-full items-center gap-3 py-2.5 text-left">
+                          <button onClick={() => setForm({ expense: e })} aria-label={`Edit ${e.note || info.label}, ${money(e.amount, e.currency)}`} className="press flex min-h-14 w-full items-center gap-3 py-2.5 text-left">
                             {body}
+                            <Chevron size={16} className="-mr-1 -ml-1 shrink-0 -rotate-90 text-faint" />
                           </button>
                         ) : (
                           <div className="flex min-h-14 items-center gap-3 py-2.5">{body}</div>
