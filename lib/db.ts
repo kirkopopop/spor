@@ -11,7 +11,7 @@ export type StopRow = {
   kind: Stop["kind"]; body: string | null; more?: string | null; lat: number | null; lng: number | null;
   maps_query: string | null; go: Stop["go"] | null; journey: Stop["journey"] | null; off_map: boolean;
   who: string | null; fee: Stop["fee"] | null; booking_id: string | null; options: NonNullable<Stop["options"]>;
-  pick_one: boolean; picked_option_id: string | null; done_at: string | null; sort: number;
+  pick_one: boolean; picked_option_id: string | null; done_at: string | null; skipped_at?: string | null; sort: number;
 };
 export type DayRow = {
   id: string; trip_id: string; date: string; title: string; city: string; place: string;
@@ -32,22 +32,22 @@ export type NoteRow = {
 };
 export type ExpenseRow = {
   id: string; trip_id: string; amount: Num; currency: string; category: string; paid_by: string | null;
-  stop_id: string | null; note: string | null; spent_at: string; split?: unknown; day?: string | null; payer?: string | null;
+  stop_id: string | null; note: string | null; spent_at: string; split?: unknown; day?: string | null; payer?: string | null; created_by?: string | null;
 };
-export type MemberRow = { user_id: string; role: Role; profiles?: { display_name: string } | null };
+export type MemberRow = { user_id: string; role: Role; traveller?: string | null; profiles?: { display_name: string } | null };
 export type TripRow = {
   id: string; owner_id?: string; trip_members?: MemberRow[]; name: string; stage: Trip["stage"]; start_date: string | null;
   end_date: string | null; timezone: string; currency: Trip["currency"]; people: string[]; summary: string | null;
-  revision?: number;
+  revision?: number; viewers_see_money?: boolean;
   days: DayRow[]; stops: StopRow[]; bookings: BookingRow[]; budget_lines: BudgetRow[]; spare_ideas: SpareRow[];
   notes?: NoteRow[]; expenses?: ExpenseRow[];
 };
 
 /** PostgREST select that returns one TripRow per trip. */
 export const TRIP_SELECT =
-  "*, days(*), stops(*), bookings(*), budget_lines(*), spare_ideas(*), notes(*), expenses(*), trip_members(user_id, role, profiles(display_name))";
+  "*, days(*), stops(*), bookings(*), budget_lines(*), spare_ideas(*), notes(*), expenses(*), trip_members(*, profiles(display_name))";
 
-const ROLE_ORDER: Record<Role, number> = { owner: 0, editor: 1, viewer: 2 };
+const ROLE_ORDER: Record<Role, number> = { owner: 0, editor: 1, contributor: 2, viewer: 3 };
 const opt = <T>(v: T | null | undefined) => (v == null ? undefined : v);
 // Drops undefined only; optional flags opt out with `|| undefined` at the call site.
 const clean = <T extends object>(o: T): T =>
@@ -75,6 +75,7 @@ function toStop(r: StopRow): Stop {
     pickOne: r.pick_one || undefined,
     pickedOptionId: opt(r.picked_option_id),
     doneAt: opt(r.done_at),
+    skippedAt: opt(r.skipped_at),
   });
 }
 
@@ -111,10 +112,11 @@ export function rowsToTrip(r: TripRow): Trip {
     people: r.people,
     summary: opt(r.summary),
     ownerId: opt(r.owner_id),
+    viewersSeeMoney: opt(r.viewers_see_money),
     members: r.trip_members
       ? [...r.trip_members]
           .sort((a, b) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role])
-          .map((m): Member => ({ userId: m.user_id, name: m.profiles?.display_name ?? "", role: m.role }))
+          .map((m): Member => ({ userId: m.user_id, name: m.profiles?.display_name ?? "", role: m.role, traveller: m.traveller }))
       : undefined,
     days,
     bookings: [...r.bookings]
@@ -143,7 +145,7 @@ export function rowsToTrip(r: TripRow): Trip {
       (e): Expense =>
         clean({
           id: e.id, amount: Number(e.amount), currency: e.currency, category: e.category, paidBy: opt(e.paid_by),
-          payer: opt(e.payer), split: splitOf(e.split), day: opt(e.day), stopId: opt(e.stop_id), note: opt(e.note), spentAt: e.spent_at,
+          payer: opt(e.payer), split: splitOf(e.split), day: opt(e.day), stopId: opt(e.stop_id), note: opt(e.note), spentAt: e.spent_at, createdBy: opt(e.created_by),
         }),
     ),
   });

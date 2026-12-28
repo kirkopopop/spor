@@ -7,6 +7,7 @@ export type AwardKey = "meal" | "drink" | "moment" | "surprise" | "never";
 export type Award = { award: AwardKey; userId: string; stopId: string };
 export type Photo = {
   id: string; day: string; stopId?: string; takenAt?: string; star: boolean; width: number; height: number;
+  by?: string; // who added it
   small?: string; full?: string; // links to the pictures, good for a while
 };
 
@@ -53,6 +54,11 @@ export function placeName(name: string) {
   return rest.length && !/market$/i.test(head) ? head : short;
 }
 
+/** A day someone ticked on. */
+export const isRecorded = (day: Day) => day.stops.some((s) => !s.journey && s.doneAt);
+/** Reached: ticked on a recorded day, or planned on a day nobody recorded; never one that was skipped. */
+export const wentTo = (day: Day, s: Stop) => !s.skippedAt && (!isRecorded(day) || !!s.doneAt);
+
 /**
  * The places of a trip, in order: stops that are somewhere, not errands or journeys, each hotel
  * once. Went: ticked, or on a day nobody ticked anything, as planned.
@@ -60,10 +66,9 @@ export function placeName(name: string) {
 export function journalPlaces(trip: Trip): JournalPlace[] {
   const out: JournalPlace[] = [];
   for (const day of trip.days) {
-    const recorded = day.stops.some((s) => !s.journey && s.doneAt);
     for (const s of day.stops) {
       if (s.journey) continue;
-      const went = !recorded || !!s.doneAt;
+      const went = wentTo(day, s);
       if (STAY.test(s.name)) {
         const word = hotel(s).split(/\s+/)[0].toLowerCase();
         const seen = out.find((p) => p.kind === "stay" && p.name.toLowerCase().startsWith(word));

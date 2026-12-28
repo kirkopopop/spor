@@ -2,8 +2,10 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { Booking, Day, Expense, Split, Stop, Trip } from "@/lib/types";
-import { addNote, deleteBooking, deleteExpense, saveExpense, deleteStop, saveBooking, saveStop, useCanEdit, usePeople, useTrip } from "@/lib/store";
+import { addNote, deleteBooking, deleteExpense, saveExpense, deleteStop, saveBooking, saveStop, useCanEdit, useCanJoinIn, usePeople, useTrip } from "@/lib/store";
 import { dayMonth, todayIn } from "@/lib/format";
+import { CopyRef } from "./CopyRef";
+import { canChangeExpense } from "@/lib/access";
 import { CATEGORIES, categoryOf, dayOf, partsOf, payerOf, splitGap, tripPeople } from "@/lib/money";
 import { CURRENCIES } from "@/lib/fx";
 import { useTripChoice } from "@/lib/useRates";
@@ -221,7 +223,8 @@ export function ExpenseForm({ trip, expense, stopId, onDone }: { trip: Trip; exp
   const { members: accounts, me } = usePeople();
   const people = tripPeople(trip, trip.members ?? accounts);
   const myName = people.nameOfUser(me);
-  const canEdit = useCanEdit(trip);
+  const canJoin = useCanJoinIn(trip);
+  const allowed = expense ? canChangeExpense(trip, me, expense) : canJoin;
   const today = todayIn(trip.timezone);
   const dates = trip.days.map((d) => d.date);
   const [lastCurrency, setLastCurrency] = useTripChoice(trip.id, "paid-in", trip.currency);
@@ -281,6 +284,7 @@ export function ExpenseForm({ trip, expense, stopId, onDone }: { trip: Trip; exp
     saveExpense(trip.id, {
       id: expense?.id,
       spentAt: expense?.spentAt,
+      ...(expense ? { createdBy: expense.createdBy } : {}),
       amount: Math.round(total * 100) / 100,
       currency,
       category,
@@ -294,7 +298,7 @@ export function ExpenseForm({ trip, expense, stopId, onDone }: { trip: Trip; exp
     onDone();
   }
 
-  if (!canEdit) return <ViewOnly />;
+  if (!allowed) return <ViewOnly />;
   const label = "px-1 text-[13px] font-medium text-muted";
   return (
     <form onSubmit={save} className="flex flex-col gap-4 pr-10">
@@ -440,7 +444,7 @@ export function NoteForm({ tripId, stopId, dayId, onDone, compact }: {
   tripId: string; stopId?: string; dayId?: string; onDone?: () => void; compact?: boolean;
 }) {
   const [body, setBody] = useState("");
-  const canEdit = useCanEdit(useTrip(tripId).trip);
+  const canJoin = useCanJoinIn(useTrip(tripId).trip);
   function save(e: React.FormEvent) {
     e.preventDefault();
     if (!body.trim()) return;
@@ -448,7 +452,7 @@ export function NoteForm({ tripId, stopId, dayId, onDone, compact }: {
     setBody("");
     onDone?.();
   }
-  if (!canEdit) return null;
+  if (!canJoin) return null;
   return (
     <form onSubmit={save} className="flex flex-col gap-2">
       <label>
@@ -496,6 +500,12 @@ export function BookingForm({ trip, booking, onDone }: { trip: Trip; booking?: B
         <span className="sr-only">Rough cost in {trip.currency}</span>
         <input inputMode="decimal" placeholder={`Rough cost, ${trip.currency}`} value={cost} onChange={(e) => setCost(e.target.value)} className={field} />
       </label>
+      {booking?.ref && (
+        <div className="flex items-center justify-between gap-3 text-[14px] text-muted">
+          Reference
+          <CopyRef value={booking.ref} label="booking reference" />
+        </div>
+      )}
       <Segmented label="Status" value={status} onChange={setStatus} options={[{ value: "to_book", label: "To book" }, { value: "booked", label: "Booked" }]} />
       <button type="submit" disabled={!valid} className={primaryButton}>{booking ? "Save" : "Add"}</button>
       {booking &&

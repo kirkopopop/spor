@@ -11,7 +11,7 @@ import { OverviewGlobe } from "./OverviewGlobe";
 import { DestinationMark, DestinationPhoto, LandmarkIcon, TripTile } from "./Destination";
 import { destinationOf } from "@/lib/destination";
 import { ChatIcon } from "./icons";
-import { samePerson } from "@/lib/places";
+import { travellerOf, type Person } from "@/lib/places";
 import { travelYears } from "@/lib/flights";
 import { scopeTrips, scopeYear, type Scope } from "@/lib/world";
 import { useTravel } from "@/lib/useTravel";
@@ -33,7 +33,7 @@ export function HomeScreen() {
 
   const next = groups.now[0] ?? groups.upcoming[0];
   const flights = travel.flightsOf(me);
-  const years = useMemo(() => travelYears(flights, trips, today, myName), [flights, trips, today, myName]);
+  const years = useMemo(() => travelYears(flights, trips, today, travel.person), [flights, trips, today, travel.person]);
   const travelled = groups.past.length > 0 || years.length > 0 || travel.beenOf(me).countries.size > 0;
   const scope = picked ?? (next || !travelled ? "ahead" : "all");
   const shown = useMemo(() => scopeTrips(groups, scope), [groups, scope]);
@@ -54,7 +54,7 @@ export function HomeScreen() {
           scope={scope}
           years={years}
           onScope={setPicked}
-          next={next ? <NextTrip trip={next} live={groups.now.includes(next)} myName={myName} /> : <EmptyNext />}
+          next={next ? <NextTrip trip={next} live={groups.now.includes(next)} me={travel.person} /> : <EmptyNext />}
         />
       }
       action={
@@ -81,10 +81,10 @@ export function HomeScreen() {
   );
 }
 
-function NextTrip({ trip, live, myName }: { trip: Trip; live: boolean; myName?: string }) {
+function NextTrip({ trip, live, me }: { trip: Trip; live: boolean; me: Exclude<Person, string> }) {
   const days = daysUntil(trip.startDate, trip.timezone);
   const empty = trip.days.every((d) => d.stops.length === 0);
-  const others = trip.people.filter((p) => !myName || !samePerson(p, myName));
+  const others = trip.people.filter((p) => p !== travellerOf(trip, me.id, me.name));
 
   const dest = destinationOf(trip);
   const countdown = live ? (

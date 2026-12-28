@@ -84,7 +84,7 @@ describe("where a person went", () => {
 });
 
 describe("travelStats", () => {
-  const base = { flights, trips: [munich], today: "2026-11-28", personName: "Kirill", beenCountries: new Set(["DK", "GB", "US", "DE", "FR"]) };
+  const base = { flights, trips: [munich], today: "2026-11-28", person: "Kirill", beenCountries: new Set(["DK", "GB", "US", "DE", "FR"]) };
 
   it("overall: every country been, every flight", () => {
     const s = travelStats(base);

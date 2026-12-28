@@ -42,6 +42,7 @@ export type Stop = {
   pickOne?: boolean;
   pickedOptionId?: string;
   doneAt?: string | null; // null = unticked (must survive JSON, unlike undefined)
+  skippedAt?: string | null; // left out on the day; null = back in
 };
 
 export type Day = {
@@ -61,6 +62,7 @@ export type Booking = {
   note?: string;
   status: "to_book" | "booked";
   estCost?: number;
+  ref?: string; // the booking reference: only people who can edit the trip get it
 };
 
 export type BudgetLine = {
@@ -112,11 +114,13 @@ export type Expense = {
   stopId?: string;
   note?: string; // what it was: "Fish and chips"
   spentAt: string;
+  createdBy?: string; // whose entry it is; someone who only joins in can change their own
 };
 
-export type Role = "owner" | "editor" | "viewer";
+/** contributor: adds expenses, notes and photos, without changing the plan. */
+export type Role = "owner" | "editor" | "contributor" | "viewer";
 /** Someone with a tur account: on a trip (with their role there) or a travel companion. */
-export type Member = { userId: string; name: string; role?: Role };
+export type Member = { userId: string; name: string; role?: Role; traveller?: string | null }; // traveller: which of the trip's people they are; "" = not travelling, null = not said
 
 export type Trip = {
   id: string;
@@ -130,6 +134,7 @@ export type Trip = {
   people: string[];
   summary?: string;
   ownerId?: string;
+  viewersSeeMoney?: boolean; // absent: the database doesn't have joining, skipping and undo yet
   members?: Member[]; // accounts the trip is shared with, owner included
   days: Day[];
   bookings: Booking[];

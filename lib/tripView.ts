@@ -100,3 +100,11 @@ export function tripCardChips(trip: Trip, stage: Stage, today: string): CardChip
   const stops = trip.days.reduce((n, d) => n + d.stops.length, 0);
   return [{ text: `${stops} ${stops === 1 ? "stop" : "stops"} planned` }];
 }
+
+/** What a trip still needs from someone: bookings to make and choices to settle. */
+export function openItems(trip: Trip) {
+  return {
+    toBook: trip.bookings.filter((b) => b.status === "to_book"),
+    picks: trip.days.flatMap((day) => day.stops.filter((s) => s.pickOne && !s.pickedOptionId && !s.skippedAt).map((stop) => ({ day, stop }))),
+  };
+}

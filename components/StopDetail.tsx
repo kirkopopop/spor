@@ -1,9 +1,10 @@
 "use client";
 
 import type { Booking, Stop, Trip } from "@/lib/types";
-import { clockTime, leaveBy, mapsSearch, MODE_LABEL, shiftTime, showTime, travelMinutes } from "@/lib/format";
-import { Back, Check, Close, Directions, Mode, NoteIcon } from "./icons";
+import { clockTime, leaveBy, mapsSearch, MODE_LABEL, showTime, travelMinutes } from "@/lib/format";
+import { Back, Check, Close, ClockIcon, Directions, Mode, NoteIcon, SkipIcon } from "./icons";
 import { RichText } from "./RichText";
+import { CopyRef } from "./CopyRef";
 import { useCanEdit } from "@/lib/store";
 import { NoteForm } from "./Forms";
 import { NoteItem } from "./TripTabs";
@@ -16,7 +17,9 @@ export function StopDetail({
   booking,
   onBack,
   onClose,
-  onShift,
+  onMove,
+  onSkip,
+  onBooking,
   onPick,
   onEdit,
 }: {
@@ -26,7 +29,9 @@ export function StopDetail({
   booking?: Booking;
   onBack?: () => void;
   onClose?: () => void;
-  onShift: (time: string) => void;
+  onMove?: () => void; // absent on a fixed stop, a past trip, or when you can't edit
+  onSkip?: () => void; // on the day itself
+  onBooking?: () => void;
   onPick: (optionId: string) => void;
   onEdit: () => void;
 }) {
@@ -80,37 +85,49 @@ export function StopDetail({
         )}
       </div>
 
-      <div className="mt-3 flex flex-wrap gap-2 text-[13px]">
-        {booking && (
-          <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-semibold ${booking.status === "booked" ? "bg-ok-soft text-ok" : "bg-fixed-soft text-fixed"}`}>
-            {booking.status === "booked" && <Check size={13} />}
-            {booking.status === "booked" ? "Booked" : "To book"}
-          </span>
-        )}
-        {stop.fee && <span className="rounded-full bg-soft px-2.5 py-1 text-ink-2">{stop.fee.label}</span>}
-      </div>
+      {(stop.fee || stop.skippedAt) && (
+        <div className="mt-3 flex flex-wrap gap-2 text-[13px]">
+          {stop.skippedAt && <span className="rounded-full bg-soft px-2.5 py-1 font-semibold text-ink-2">Skipped</span>}
+          {stop.fee && <span className="rounded-full bg-soft px-2.5 py-1 text-ink-2">{stop.fee.label}</span>}
+        </div>
+      )}
 
       {(maps || canEdit) && (
-      <div className={`mt-4 grid gap-2 ${maps && canEdit ? "grid-cols-4" : "grid-cols-3"}`}>
-        {maps && (
-          <ActionButton href={maps} label="Directions" primary>
-            <Directions size={19} />
-          </ActionButton>
-        )}
-        {canEdit && (
-          <>
-            <ActionButton onClick={() => onShift(shiftTime(stop.time, -15))} label="Earlier">
-              <span className="text-[15px] font-semibold">−15</span>
+        <div className="mt-4 flex gap-2 *:flex-1">
+          {maps && (
+            <ActionButton href={maps} label="Directions" primary>
+              <Directions size={19} />
             </ActionButton>
-            <ActionButton onClick={() => onShift(shiftTime(stop.time, 15))} label="Later">
-              <span className="text-[15px] font-semibold">+15</span>
+          )}
+          {onMove && (
+            <ActionButton onClick={onMove} label="Move">
+              <ClockIcon size={18} />
             </ActionButton>
+          )}
+          {onSkip && (
+            <ActionButton onClick={onSkip} label={stop.skippedAt ? "Put back" : "Skip"}>
+              <SkipIcon size={18} />
+            </ActionButton>
+          )}
+          {canEdit && (
             <ActionButton onClick={onEdit} label="Edit">
               <NoteIcon size={18} />
             </ActionButton>
-          </>
-        )}
-      </div>
+          )}
+        </div>
+      )}
+
+      {booking && (
+        <section aria-label="Booking" className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl bg-bg p-3.5">
+          <button onClick={onBooking} disabled={!onBooking} className="min-w-[45%] flex-1 text-left">
+            <span className="block text-[15px] leading-snug font-medium">{booking.title}</span>
+            <span className={`mt-0.5 inline-flex items-center gap-1 text-[13px] font-semibold ${booking.status === "booked" ? "text-ok" : "text-fixed"}`}>
+              {booking.status === "booked" && <Check size={13} />}
+              {booking.status === "booked" ? "Booked" : "To book"}
+            </span>
+          </button>
+          {booking.ref && <CopyRef value={booking.ref} label="booking reference" />}
+        </section>
       )}
 
       {stop.go && (

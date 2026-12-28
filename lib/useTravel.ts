@@ -10,8 +10,8 @@ import { usePeople, useTrips } from "./store";
 import type { Member } from "./types";
 
 /**
- * Where the signed-in person has been and flown: what they logged, their ended trips (matched by
- * first name, so a trip they only planned or watch doesn't count) and the countries they flew to (a flight booked for later waits for its day).
+ * Where the signed-in person has been and flown: what they logged, their ended trips (the
+ * ones they travelled on, so a trip they only planned or watch doesn't count) and the countries they flew to (a flight booked for later waits for its day).
  * The globe and the travel stats read the same sets, so their counts always agree. Each account's
  * flights and places are its own; `companions` are the people they may log a flight for.
  */
@@ -22,12 +22,13 @@ export function useTravel(today: string) {
   const { flights } = useFlights();
 
   const myName = members.find((m) => m.userId === me)?.name;
+  const person = useMemo(() => ({ id: me, name: myName }), [me, myName]);
   const people = useMemo<Member[]>(() => [{ userId: me ?? "", name: myName ?? "" }], [me, myName]);
   // Flights you logged for a companion come back too; your stats count only your own.
   const mine = useMemo(() => flights.filter((f) => !f.userId || f.userId === me), [flights, me]);
   const been = useMemo(
-    () => beenBy(me, rows, [...tripPlaces(trips, today, myName), ...flightPlaces(mine.filter((f) => f.date <= today))]),
-    [me, rows, trips, today, myName, mine],
+    () => beenBy(me, rows, [...tripPlaces(trips, today, person), ...flightPlaces(mine.filter((f) => f.date <= today))]),
+    [me, rows, trips, today, person, mine],
   );
   // You, then everyone on a trip you can edit (one booking often covers both).
   const companions = useMemo<Member[]>(() => {
@@ -44,5 +45,5 @@ export function useTravel(today: string) {
   const flightsOf = useCallback((userId?: string): Flight[] => (isMe(userId) ? mine : []), [mine, isMe]);
   const nameOf = useCallback((userId?: string) => members.find((m) => m.userId === userId)?.name, [members]);
 
-  return { trips, people, companions, me, rows, beenOf, flightsOf, nameOf };
+  return { trips, person, people, companions, me, rows, beenOf, flightsOf, nameOf };
 }

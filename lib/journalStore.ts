@@ -25,7 +25,7 @@ function put(tripId: string, next: Partial<Journal>) {
   listeners.forEach((l) => l());
 }
 
-type PhotoRow = { id: string; day: string; stop_id: string | null; taken_at: string | null; star: boolean; width: number; height: number };
+type PhotoRow = { id: string; day: string; stop_id: string | null; taken_at: string | null; star: boolean; width: number; height: number; created_by?: string | null };
 const path = (tripId: string, id: string, small = false) => `${tripId}/${id}${small ? "-small" : ""}.jpg`;
 
 async function withLinks(tripId: string, photos: Photo[]): Promise<Photo[]> {
@@ -54,10 +54,10 @@ export function loadJournal(tripId: string, force = false): Promise<void> {
     const [r, a, p] = await Promise.all([
       sb.from("ratings").select("stop_id, user_id, stars, comment").eq("trip_id", tripId),
       sb.from("awards").select("award, user_id, stop_id").eq("trip_id", tripId),
-      sb.from("trip_photos").select("id, day, stop_id, taken_at, star, width, height").eq("trip_id", tripId).order("taken_at", { nullsFirst: false }),
+      sb.from("trip_photos").select("id, day, stop_id, taken_at, star, width, height, created_by").eq("trip_id", tripId).order("taken_at", { nullsFirst: false }),
     ]);
     if (r.error || a.error || p.error) return put(tripId, { loaded: true });
-    const photos = (p.data as PhotoRow[]).map((x): Photo => ({ id: x.id, day: x.day, stopId: x.stop_id ?? undefined, takenAt: x.taken_at ?? undefined, star: x.star, width: x.width, height: x.height }));
+    const photos = (p.data as PhotoRow[]).map((x): Photo => ({ id: x.id, day: x.day, stopId: x.stop_id ?? undefined, takenAt: x.taken_at ?? undefined, star: x.star, width: x.width, height: x.height, by: x.created_by ?? undefined }));
     put(tripId, {
       loaded: true,
       ready: true,
@@ -156,6 +156,7 @@ export async function savePhoto(tripId: string, p: NewPhoto) {
       const { error } = await box.upload(name, blob, { contentType: "image/jpeg", cacheControl: "31536000" });
       if (error && !/exists/i.test(error.message)) throw failed("Adding a photo");
     }
+    photo.by = (await sb.auth.getSession()).data.session?.user.id;
     const { error } = await sb.from("trip_photos").insert({ id, trip_id: tripId, day: p.day, stop_id: p.stopId ?? null, taken_at: p.takenAt ?? null, star: !!p.star, width: p.width, height: p.height });
     if (error && error.code !== "23505") {
       await box.remove([path(tripId, id), path(tripId, id, true)]);

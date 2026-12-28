@@ -5,7 +5,7 @@ import type { Booking, Expense, Note, Stop, Trip } from "./types";
  * last trip snapshot, so the screen updates at once and works offline; the
  * queue is pushed to the server (public.apply_op) when there is signal.
  */
-export type StopPatch = Partial<Pick<Stop, "time" | "pickedOptionId" | "doneAt">>;
+export type StopPatch = Partial<Pick<Stop, "time" | "pickedOptionId" | "doneAt" | "skippedAt">>;
 
 /** What the in-app stop form can set; everything else on a stop stays Claude's. */
 export type StopDraft = {

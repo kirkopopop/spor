@@ -271,7 +271,7 @@ A cool, near-neutral grey family on white, with one saturated blue and two statu
 - **Blue Wash** (accent-soft): the fill behind an ordinary stop number, the current stop's row in Today, invite chips, and the text selection.
 
 ### Secondary
-- **Fixed-Time Orange** (fixed): fixed times, "leave by" lines, "To book", the Bookings tab count, fixed pins and fixed stop numbers. It says "this time is not yours to move".
+- **Fixed-Time Orange** (fixed): fixed times, "leave by" lines, "To book", the Trip pill's count of what's still open, fixed pins and fixed stop numbers. It says "this time is not yours to move".
 - **Orange Wash** (fixed-soft): the fill behind a fixed stop number and the "To book" chip.
 
 ### Tertiary
@@ -332,7 +332,7 @@ Phone-first, single column. Tab screens (Overview, Trips, Settings) center in a 
 
 A trip is a different layout: the map fills the viewport, a round back control floats top-left over it, and the plan is a bottom sheet with a 20px inner gutter. The sheet snaps to peek (30% of the viewport), half (56%, the default, so the plan sits high while the map still owns the top) and full (92%); a drag can range from 18% to 95%, and a flick faster than 0.5px/ms moves one snap. The map's camera padding follows the sheet's live height, so pins are never fitted under it. At 900px and wider the sheet becomes the left half of the screen, inset 16px from the top, bottom and left edges, the back control moves into its header, and the map fills the right half. A tapped stop opens as a 380px card docked 12px from the plan, at the seam with the map, only as tall as its content; the day list stays put with that row tinted, and the map keeps the pin clear of the card. When the panel is 560px or wider (a container query, not the viewport), each stop row reads as an itinerary: time first, then number and name, with how you get there in its own right-hand column instead of a line between rows.
 
-Inside the sheet: header (title, dates and people, segmented tabs), then a sticky row of day pills, then the day's heading, chips ("If it rains", "Ask Claude"), and the numbered timeline. Modal sheets are a separate layer: 440px max width, at most 88% of the viewport tall.
+Inside the sheet: header (title, dates and people, segmented tabs), then a sticky row of pills (Trip, then each day), then the day's heading with its rain plan, and the numbered timeline. Ask Claude is one button in the header and asks about what's on screen. Scrolled, the header folds to title and tabs. Modal sheets are a separate layer: 440px max width, at most 88% of the viewport tall.
 
 Rhythm: 8px between chips and pills, 12px between form fields, 48px minimum row and button height, 44px minimum hit area for ticks, 60px for the stop action buttons.
 
@@ -390,13 +390,13 @@ Tactile and plain: filled, rounded, no outlines, a quiet 0.98 press.
 - **Error / Disabled:** errors are a 14px Danger Red line below the fields; a disabled submit drops to 40% opacity.
 
 ### Segmented Control
-A Soft Fill track with a 2px inset; the selected segment is white, semibold, with the Card shadow and a 10px radius; others are Slate. Used for the trip tabs (Plan / Bookings / Money / Notes, with Today first during a trip) and in forms (stop kind, split, time format). Who paid, and whose an expense is, are person chips that wrap, so six people fit.
+A Soft Fill track with a 2px inset; the selected segment is white, semibold, with the Card shadow and a 10px radius; others are Slate. Used for the trip tabs (Plan / Money, with Today first during a trip and Memory after it; bookings and notes live on the Trip pill, their days and their stops) and in forms (stop kind, split, time format). Who paid, and whose an expense is, are person chips that wrap, so six people fit.
 
 ### Navigation
 - **Tab bar:** three places (Overview, Trips, Settings), fixed to the bottom, translucent white with a hairline top border and backdrop blur, clearing the home indicator. Items are a 25px icon over an 11px medium label; active is Route Blue with a 2px stroke, inactive Muted Slate with a 1.7px stroke. Hidden inside a trip.
 - **Large title:** 34px bold title with an optional trailing round control (avatar disc on Overview, new-trip button on Trips).
 - **Grouped list:** iOS inset groups: an uppercase 13px Muted Slate header above, rows of at least 48px with 16px padding, an optional trailing value in Muted Slate and an 8 by 14px Faint Slate chevron, an optional 13px footer.
-- **Day pills:** a sticky, horizontally scrolling row of 16px-radius pills (14px semibold day, 12px place); the selected day is Night Ink with white text.
+- **Day pills:** a sticky, horizontally scrolling row of 36px full pills (14px semibold day); the selected day is Night Ink with white text.
 
 ### Map Pins (signature)
 White 26px circles with a 2px white ring and the Pin shadow, numbered in 12px semibold tabular figures. The number's colour is the status: Route Blue by default, Fixed-Time Orange for a fixed stop, Ticked Green for a done one. The next stop fills Route Blue with a white number; the selected stop fills blue and grows to 34px with a 14px number and sits above the others. Pins within 28px of each other merge into one Night Ink pill naming their stops ("2–7", or "2+" when not consecutive); tapping it zooms to fit them. The selected pin never merges.

@@ -4,9 +4,10 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Trip } from "@/lib/types";
-import { AWARDS, averageOf, pickPhotos, PLACE_KINDS, type AwardKey, type JournalPlace, type Photo } from "@/lib/journal";
+import { AWARDS, averageOf, isRecorded, pickPhotos, PLACE_KINDS, type AwardKey, type JournalPlace, type Photo } from "@/lib/journal";
 import { addPhoto, deletePhoto, giveAward, rate, starPhoto, unrate, type Journal } from "@/lib/journalStore";
 import { editStop, useCanEdit, usePeople } from "@/lib/store";
+import { hasSharing } from "@/lib/access";
 import { clockTime, dayMonth, dayTab, showTime } from "@/lib/format";
 import { Segmented, primaryButton } from "../Forms";
 import { Sheet } from "../Sheet";
@@ -188,13 +189,21 @@ export function Places({ trip, places, journal, onOpen }: { trip: Trip; places: 
   );
 }
 
-/** Went, or didn't: ticks. On a day nobody ticked, the first "didn't go" ticks the rest of the day. */
-function setWent(trip: Trip, place: JournalPlace, went: boolean) {
+/** Went, or didn't. A place that was skipped says so itself; before that existed, ticks on the rest of its day told it. */
+export function setWent(trip: Trip, place: JournalPlace, went: boolean) {
   const now = new Date().toISOString();
   const ids = new Set(place.stops.map((s) => s.id));
+  if (hasSharing(trip)) {
+    for (const s of place.stops) {
+      // On a day nobody ticked, "not skipped" is enough; a tick would turn the rest of it into misses.
+      const ticked = trip.days.some((d) => d.stops.includes(s) && isRecorded(d));
+      editStop(trip.id, s.id, went ? { skippedAt: null, ...(ticked ? { doneAt: s.doneAt ?? now } : {}) } : { doneAt: null, skippedAt: now });
+    }
+    return;
+  }
   if (!went)
     for (const d of trip.days) {
-      if (!d.stops.some((s) => ids.has(s.id)) || d.stops.some((s) => !s.journey && s.doneAt)) continue;
+      if (!d.stops.some((s) => ids.has(s.id)) || isRecorded(d)) continue;
       for (const s of d.stops) if (!ids.has(s.id)) editStop(trip.id, s.id, { doneAt: now });
     }
   for (const s of place.stops) if (!!s.doneAt !== went) editStop(trip.id, s.id, { doneAt: went ? now : null });
@@ -345,6 +354,7 @@ export function Awards({ trip, places, journal }: { trip: Trip; places: JournalP
 /** One photo at a time, full screen: swipe through, star it for the cover, or delete it. Back closes. */
 export function PhotoViewer({ trip, photos, startId, places, onClose }: { trip: Trip; photos: Photo[]; startId: string; places: JournalPlace[]; onClose: () => void }) {
   const canEdit = useCanEdit(trip);
+  const { me } = usePeople();
   const row = useRef<HTMLDivElement>(null);
   const [i, setI] = useState(() => Math.max(0, photos.findIndex((p) => p.id === startId)));
   const [confirm, setConfirm] = useState(false);
@@ -410,7 +420,7 @@ export function PhotoViewer({ trip, photos, startId, places, onClose }: { trip: 
           <p className="truncate text-[16px] font-semibold">{place?.name ?? dayMonth(photo.day)}</p>
           <p role="status" className="tnum text-[14px] text-white/75">{error ?? [place && dayMonth(photo.day), time && clockTime(time)].filter(Boolean).join(" · ")}</p>
         </div>
-        {canEdit &&
+        {(canEdit || (!!me && photo.by === me)) &&
           (confirm ? (
             <button
               onClick={() => {
@@ -423,9 +433,11 @@ export function PhotoViewer({ trip, photos, startId, places, onClose }: { trip: 
             </button>
           ) : (
             <>
-              <button onClick={() => starPhoto(trip.id, photo.id, !photo.star).catch((x) => setError(words(x)))} aria-pressed={photo.star} aria-label="On the cover" className={`${icon} ${photo.star ? "bg-white text-black" : ""}`}>
-                <StarIcon size={19} fill={1} />
-              </button>
+              {canEdit && (
+                <button onClick={() => starPhoto(trip.id, photo.id, !photo.star).catch((x) => setError(words(x)))} aria-pressed={photo.star} aria-label="On the cover" className={`${icon} ${photo.star ? "bg-white text-black" : ""}`}>
+                  <StarIcon size={19} fill={1} />
+                </button>
+              )}
               <button onClick={() => setConfirm(true)} aria-label="Delete photo" className={icon}>
                 <TrashIcon size={19} />
               </button>

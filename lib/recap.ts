@@ -1,16 +1,16 @@
 import type { MapPin, MapRoute } from "@/components/map/TripMap";
 import { plannedTotal } from "./format";
 import type { Day, Note, Stop, Trip } from "./types";
-import { journalPlaces } from "./journal";
+import { isRecorded, journalPlaces, wentTo } from "./journal";
+import { isPayback } from "./money";
 import type { Leg } from "./walkLegs";
 
 const isPlace = (s: Stop) => !s.journey;
 const onMap = (s: Stop) => s.lat != null && s.lng != null && !s.offMap;
 
 /** A day someone ticked on: its unticked places were missed. A day with no ticks wasn't recorded. */
-export const recorded = (day: Day) => day.stops.some((s) => isPlace(s) && s.doneAt);
-/** Reached: ticked on a recorded day, or planned on a day nobody recorded. */
-const reachedOn = (day: Day) => (s: Stop) => isPlace(s) && (!recorded(day) || !!s.doneAt);
+export const recorded = isRecorded;
+const reachedOn = (day: Day) => (s: Stop) => isPlace(s) && wentTo(day, s);
 
 /**
  * After the trip: what actually happened, read from the ticks made along the way. Days nobody
@@ -29,7 +29,7 @@ export function recap(trip: Trip, legs: Map<string, Leg>) {
     planned: places.length,
     walkedKm: Math.round(meters / 100) / 10,
     cities: new Set(trip.days.map((d) => d.city).filter(Boolean)).size,
-    spent: (trip.expenses ?? []).reduce((n, e) => n + e.amount, 0),
+    spent: (trip.expenses ?? []).reduce((n, e) => n + (isPayback(e) ? 0 : e.amount), 0),
     plannedSpend: plannedTotal(trip),
     missed: trip.days
       .map((day) => ({ day, places: places.filter((p) => p.day === day && !p.went) }))
